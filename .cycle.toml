@@ -1,0 +1,18 @@
+[repo]
+name = "miniscram"
+forge = "https://forgejo.wg"
+owner = "hughobrien"
+
+[test]
+fast_stages = [
+  ["nix develop -c sh -c 'drift=$(gofmt -l . | grep -v \"^vendor/\" || true); [ -z \"$drift\" ] || { echo \"gofmt drift: $drift\"; exit 1; }; go vet ./... && go test ./...'"],
+]
+
+slow_stages = [
+  ["nix develop -c sh -c 'go test -race ./... && find . -path \"./.worktrees\" -prune -o -name \"*.nix\" -exec nixfmt --check {} + && statix check . && deadnix --fail . && actionlint .forgejo/workflows/*.yml && rumdl check --disable MD013 --no-cache --exclude docs/superpowers .'"],
+]
+
+[ci]
+required_contexts = ["ci / gate (pull_request)"]
+main_workflows = ["ci.yml"]
+tofu_plan = "none"

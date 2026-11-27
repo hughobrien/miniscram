@@ -16,13 +16,15 @@
 # Go workspace state
 go.work.sum
 
-# Nix build symlink (created by `nix build`)
-/result
+# Nix build symlinks (created by `nix build`)
+result
+result-*
 
 # Editor / OS noise
 .DS_Store
 .idea/
 .vscode/
 
-# Local worktrees (created by `git worktree add .worktrees/...`)
-/.worktrees/
+# Local worktrees and direnv state
+.worktrees/
+.direnv/

@@ -21,6 +21,7 @@ for the architectural baseline.
 archivist auditing or debugging a packed file.
 
 **Output (text on stdout):**
+
 - Container format version, magic bytes.
 - Manifest fields: tool version, created_utc, all sizes and sha256s,
   write offset, leadin LBA, track list (with mode + first LBA per
@@ -33,6 +34,7 @@ archivist auditing or debugging a packed file.
   via `--full`).
 
 **Acceptance:**
+
 - [x] `miniscram inspect <path>` works for any current-version container.
       (Container is now v3 since C1; rejects older versions with a
       migration error.)
@@ -62,6 +64,7 @@ hash the result, compare against `manifest.scram_sha256` — but
 without taking the multi-hundred-MB disk hit of `unpack`.
 
 **Acceptance:**
+
 - [x] `miniscram verify` runs without producing any output file.
 - [x] Reports OK / FAIL, with the manifest's recorded hashes and the
       computed hashes on FAIL. (After C1: all three hashes are
@@ -99,6 +102,7 @@ exercised only by synthetic fixtures with hand-flipped bytes.
 
 A real-world test against a Redumper dump of a known-protected disc
 would prove that:
+
 1. miniscram correctly identifies error sectors via the lockstep
    check.
 2. The structured delta captures them losslessly.
@@ -106,6 +110,7 @@ would prove that:
    intentional EDC/ECC corruption).
 
 **Acceptance:**
+
 - [x] At least one real Redumper dump of a copy-protected disc is
       runnable via the `redump_data` build tag. Freelancer
       (SafeDisc 2.70.030, 588 documented intentional errors) lives
@@ -118,9 +123,9 @@ would prove that:
       signature). `manifest.error_sector_count` is *not* the same
       metric — see manifest.go's ErrorSectorCount comment for why.
 - [~] Spot-check waived: byte-equal round-trip already proves every
-      byte of the protection sectors (including deliberately-broken
-      EDC) is preserved. No SafeDisc-specific descramble-and-look-for-
-      string check needed.
+  byte of the protection sectors (including deliberately-broken
+  EDC) is preserved. No SafeDisc-specific descramble-and-look-for-
+  string check needed.
 
 **Outcome:** Table-driven `TestE2ERoundTripRealDiscs` and
 `TestE2EEDCAndECCRealDiscs` in `e2e_redump_test.go`, each ranging
@@ -144,9 +149,10 @@ Mode 1. The audio-track code path (`trackModeAt(...) == "AUDIO"`
 skipping the scrambler) is untested end-to-end.
 
 **Acceptance:**
+
 - [~] Synthetic 3-track (data + audio + data) fixture: waived in
-      favor of the real-world HL1 e2e, which exercises the same code
-      path with a 28-track multi-FILE cue (1 Mode 1 + 27 audio).
+  favor of the real-world HL1 e2e, which exercises the same code
+  path with a 28-track multi-FILE cue (1 Mode 1 + 27 audio).
 - [x] Real multi-track Redumper dump tested e2e: HL1 fixture row in
       `realDiscFixtures` (commit `09c19ab`). Round-trip byte-equal
       in ~33s.
@@ -174,6 +180,7 @@ Currently no test exercises the Mode 2 path even though `cue.go`
 accepts `MODE2/2352`.
 
 **Acceptance:**
+
 - [x] Synthetic fixture with a Mode 2 track that round-trips via
       pack + unpack. `synthDiscWithMode` helper parameterized over
       the mode byte + cue mode string; `TestBuilderCleanRoundTripMode2`
@@ -200,6 +207,7 @@ manifest makes interop with redump.org workflows direct (no separate
 hashing step needed).
 
 **Acceptance:**
+
 - [x] Manifest gains `bin_md5`, `bin_sha1` (alongside existing
       `bin_sha256`).
 - [x] Same for `scram_md5`, `scram_sha1`, `scram_sha256`.
