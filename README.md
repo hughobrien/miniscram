@@ -31,7 +31,7 @@ Full end-to-end demo: `sha256sum` the original, pack (which consumes
 the `.scram`), inspect the container, unpack to restore, then
 `sha256sum` again to prove reproducibility.
 
-```
+```console
 $ ls -lh FL_v1*
 -rw-r--r-- 1 hugh users 164K FL_v1 (Track 0).bin
 -rw-r--r-- 1 hugh users 697M FL_v1.bin
@@ -119,7 +119,7 @@ on disk.
   ([out of scope](#out-of-scope)). Keep redumper's `_logs.zip`
   (subchannel) next to the `.miniscram` for end-to-end preservation.
 
-```
+```console
 $ ls -lh MP2_Play.scram MP2_Play.miniscram
 -rw-r--r-- 1 hugh users  366K MP2_Play.miniscram
 -rw-r--r-- 1 hugh users  811M MP2_Play.scram
@@ -136,7 +136,7 @@ SecuROM doesn't corrupt main-channel sectors the way SafeDisc does.
   The audio dominates the disc surface and exercises the audio-bypass
   path of the scrambler.
 
-```
+```console
 $ ls -lh HALFLIFE.scram HALFLIFE.miniscram
 -rw-r--r-- 1 hugh users  332K HALFLIFE.miniscram
 -rw-r--r-- 1 hugh users  766M HALFLIFE.scram
@@ -156,7 +156,7 @@ bypass the scrambler and don't contribute overrides.
   offsets larger than a single sector, exercising the builder's
   multi-sector skipFirst drain.
 
-```
+```console
 $ ls -lh SLUS-00892.scram SLUS-00892.miniscram
 -rw-r--r-- 1 hugh users 206K SLUS-00892.miniscram
 -rw-r--r-- 1 hugh users 800M SLUS-00892.scram
@@ -175,7 +175,7 @@ on disk.
   protection, no audio, and no errors, the bin fully predicts the
   scram and the delta is empty.
 
-```
+```console
 $ ls -lh DeusEx_v1002f.scram DeusEx_v1002f.miniscram
 -rw-r--r-- 1 hugh users  329 DeusEx_v1002f.miniscram
 -rw-r--r-- 1 hugh users 856M DeusEx_v1002f.scram
@@ -237,9 +237,11 @@ TRKS / HASH / DLTA chunks. 856 MB → 329 bytes — about 2.7 million×.
 
 Pack a `.scram` into a `.miniscram` container.
 
-    miniscram pack disc.cue [-o out.miniscram] [-f] [--keep-source]
-    # Or all cues in this dir
-    find . -type f -iname '*.cue' -print0 | xargs -0n1 miniscram pack
+```sh
+miniscram pack disc.cue [-o out.miniscram] [-f] [--keep-source]
+# Or all cues in this dir
+find . -type f -iname '*.cue' -print0 | xargs -0n1 miniscram pack
+```
 
 Reads `disc.scram` (derived from the cue stem) and the `.bin` files
 referenced by `disc.cue`. Writes `disc.miniscram` and removes
@@ -249,20 +251,26 @@ referenced by `disc.cue`. Writes `disc.miniscram` and removes
 
 Reproduce the `.scram` from `.bin` + `.miniscram`.
 
-    miniscram unpack disc.miniscram [-o out.scram] [-f]
+```sh
+miniscram unpack disc.miniscram [-o out.scram] [-f]
+```
 
 ### `verify`
 
 Non-destructive integrity check. Rebuilds the recovered `.scram` in a
 temp file, hashes it, compares against the manifest, deletes the temp.
 
-    miniscram verify disc.miniscram
+```sh
+miniscram verify disc.miniscram
+```
 
 ### `inspect`
 
 Pretty-print a container.
 
-    miniscram inspect disc.miniscram [--full] [--json]
+```sh
+miniscram inspect disc.miniscram [--full] [--json]
+```
 
 ## Optional GUI
 
@@ -289,19 +297,25 @@ macOS, and Windows on amd64 are published; checksums are in
 
 ### `go install`
 
-    go install github.com/hughobrien/miniscram@latest
+```sh
+go install github.com/hughobrien/miniscram@latest
+```
 
 ### Nix flake
 
 Run without installing:
 
-    nix run github:hughobrien/miniscram -- pack disc.cue
-    # Or all cues in this dir
-    find . -type f -iname '*.cue' -print0 | xargs -0n1 nix run github:hughobrien/miniscram -- pack
+```sh
+nix run github:hughobrien/miniscram -- pack disc.cue
+# Or all cues in this dir
+find . -type f -iname '*.cue' -print0 | xargs -0n1 nix run github:hughobrien/miniscram -- pack
+```
 
 Install into a profile:
 
-    nix profile install github:hughobrien/miniscram
+```sh
+nix profile install github:hughobrien/miniscram
+```
 
 ## Exit codes
 
@@ -320,8 +334,10 @@ Install into a profile:
 
 A `.miniscram` file is laid out as:
 
-    file header     5 bytes (magic + version)
-    chunks          stream of length-prefixed, CRC-protected chunks
+```text
+file header     5 bytes (magic + version)
+chunks          stream of length-prefixed, CRC-protected chunks
+```
 
 The four critical chunks (`MFST`, `TRKS`, `HASH`, `DLTA`) must each
 appear exactly once. `MFST` is always first; the others may appear
@@ -394,7 +410,7 @@ Reader behaviour:
 
 Tagged sub-records — decouples hash storage from track structure so
 new digest algorithms or hash targets are one entry, not a struct
-change. A v2 container records `MD5 ` (note trailing space; algo
+change. A v2 container records `"MD5 "` (note trailing space; algo
 tags are exactly 4 bytes), `SHA1`, and `S256` for the scram and for
 each track.
 
@@ -433,6 +449,7 @@ Each `record[i]`:
 | `payload`     | `length` bytes  | Bytes to write at `file_offset`           |
 
 To reconstruct the `.scram`, a reader:
+
 1. Reads bin files in cue order, scrambling all non-AUDIO tracks via ECMA-130 §15.
 2. Synthesises leadin (zeros), pregap (Mode 1 zero sectors), and leadout (Mode 0 zero sectors) regions per ECMA-130 §14.
 3. Concatenates everything into a buffer matching `MFST.scram_size`.

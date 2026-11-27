@@ -47,7 +47,7 @@ Two paths, both from the repo root:
     cd tools/miniscram-gui && go build .
 
 On a non-Nix Linux desktop, the system X11/Wayland + GL + Vulkan
-headers + a C toolchain are sufficient (see `.github/workflows/ci.yml`
+headers + a C toolchain are sufficient (see `.github/workflows/release.yml`
 for the apt list).
 
 ## Storage
