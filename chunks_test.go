@@ -142,6 +142,14 @@ func TestMFSTRejectsTruncated(t *testing.T) {
 	}
 }
 
+func TestMFSTRejectsTrailingBytes(t *testing.T) {
+	full := encodeMFSTPayload(&Manifest{ToolVersion: "miniscram"})
+	_, err := decodeMFSTPayload(append(full, 0x00))
+	if err == nil || !strings.Contains(err.Error(), "trailing bytes") {
+		t.Fatalf("expected trailing-bytes error, got %v", err)
+	}
+}
+
 func TestTRKSRoundTrip(t *testing.T) {
 	in := []Track{
 		{Number: 1, Mode: "MODE1/2352", FirstLBA: 0, Size: 791104608, Filename: "x.bin"},

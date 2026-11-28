@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -528,5 +529,56 @@ func TestProgressEvent_ParsesUnusedScram(t *testing.T) {
 	}
 	if ev.Type != "unused-scram" || ev.Path != "/disc/x.scram" || ev.Size != 765077352 {
 		t.Errorf("got %+v", ev)
+	}
+}
+
+func TestDrainWithUIDispatchChannelRaceFree(t *testing.T) {
+	m, q := setupQueueTest(t, "json_happy")
+	m.uiCh = make(chan func(), 64)
+
+	dir := t.TempDir()
+	for _, n := range []string{"a", "b"} {
+		writeFile(t, filepath.Join(dir, n+".cue"), []byte(""))
+		writeFile(t, filepath.Join(dir, n+".scram"), []byte(""))
+	}
+	q.addPaths(nil, []string{dir})
+
+	stopUI := make(chan struct{})
+	var uiWG sync.WaitGroup
+	uiWG.Add(1)
+	go func() {
+		defer uiWG.Done()
+		for {
+			select {
+			case fn := <-m.uiCh:
+				fn()
+			case <-stopUI:
+				for {
+					select {
+					case fn := <-m.uiCh:
+						fn()
+					default:
+						return
+					}
+				}
+			default:
+				_ = m.path
+				_ = m.kind
+				_ = m.view
+				_ = m.stats
+				_ = len(m.recent)
+				time.Sleep(time.Millisecond)
+			}
+		}
+	}()
+
+	q.drain(m)
+	close(stopUI)
+	uiWG.Wait()
+
+	for _, it := range q.items {
+		if it.State != qDone {
+			t.Errorf("item %s state = %q, want %q", it.Basename, it.State, qDone)
+		}
 	}
 }

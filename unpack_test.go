@@ -391,3 +391,64 @@ func TestUnpackContentDefinedRejectsWrongBin(t *testing.T) {
 		t.Error("no output scram should be written when the bin fails verification")
 	}
 }
+
+func TestResolveBinSourceBracketDirAndUpperExt(t *testing.T) {
+	for _, ext := range []string{".bin", ".BIN"} {
+		t.Run(ext, func(t *testing.T) {
+			dir := filepath.Join(t.TempDir(), "Game [USA] [SLUS-00892]")
+			if err := os.MkdirAll(dir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			binPath := filepath.Join(dir, "disc"+ext)
+			if err := os.WriteFile(binPath, make([]byte, 4*SectorSize), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			tracks := []Track{{Number: 1, Filename: "missing.bin", Size: 4 * SectorSize}}
+			_, files, err := resolveBinSource(dir, "", tracks)
+			if err != nil {
+				t.Fatalf("resolveBinSource: %v", err)
+			}
+			if len(files) != 1 || files[0].Path != binPath {
+				t.Fatalf("got files %+v, want %s", files, binPath)
+			}
+		})
+	}
+}
+
+func TestResolveBinSourceRejectsUnsafeFilename(t *testing.T) {
+	dir := t.TempDir()
+	for _, bad := range []string{"../evil.bin", "sub/t1.bin", "..", ""} {
+		tracks := []Track{{Number: 1, Filename: bad, Size: SectorSize}}
+		if _, _, err := resolveBinSource(dir, "", tracks); err == nil {
+			t.Errorf("expected error for unsafe track filename %q", bad)
+		}
+	}
+}
+
+func TestUnpackCorruptDeltaPreservesExistingOutput(t *testing.T) {
+	containerPath, dir := packAndUnpackSetup(t)
+	// Replace DLTA with invalid delta payload (count=1, truncated record).
+	m, _, err := ReadContainer(containerPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	corruptContainer := filepath.Join(dir, "corrupt.miniscram")
+	if err := WriteContainer(corruptContainer, m, bytes.NewReader([]byte{0, 0, 0, 1})); err != nil {
+		t.Fatal(err)
+	}
+	outPath := filepath.Join(dir, "existing.scram")
+	wantExisting := []byte("keep-me")
+	if err := os.WriteFile(outPath, wantExisting, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	err = Unpack(UnpackOptions{
+		ContainerPath: corruptContainer, OutputPath: outPath, Force: true,
+	}, NewReporter(io.Discard, true))
+	if err == nil {
+		t.Fatal("expected ApplyDelta error")
+	}
+	got, readErr := os.ReadFile(outPath)
+	if readErr != nil || !bytes.Equal(got, wantExisting) {
+		t.Fatalf("existing output was clobbered: got=%q err=%v", got, readErr)
+	}
+}

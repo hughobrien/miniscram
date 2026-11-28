@@ -343,3 +343,43 @@ func TestContainerRejectsCorruption(t *testing.T) {
 		}
 	})
 }
+
+func TestContainerSESSBeforeTRKS(t *testing.T) {
+	m := &Manifest{
+		ToolVersion: "miniscram-test",
+		CreatedUnix: 1,
+		Scram: ScramInfo{Size: 0, Hashes: FileHashes{
+			MD5: strings.Repeat("0", 32), SHA1: strings.Repeat("0", 40), SHA256: strings.Repeat("0", 64),
+		}},
+		Tracks: []Track{
+			{Number: 1, Session: 1, Mode: "AUDIO", FirstLBA: 0, Size: 0, Filename: "t1.bin",
+				Hashes: FileHashes{MD5: strings.Repeat("1", 32), SHA1: strings.Repeat("1", 40), SHA256: strings.Repeat("1", 64)}},
+			{Number: 2, Session: 2, Mode: "MODE1/2352", FirstLBA: 11400, Size: 0, Filename: "t2.bin",
+				Hashes: FileHashes{MD5: strings.Repeat("2", 32), SHA1: strings.Repeat("2", 40), SHA256: strings.Repeat("2", 64)}},
+		},
+	}
+	path := filepath.Join(t.TempDir(), "sess.miniscram")
+	if err := WriteContainer(path, m, bytes.NewReader([]byte{0, 0, 0, 0})); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	trksStart, _ := chunkRange(t, raw, trksTag)
+	sessStart, sessEnd := chunkRange(t, raw, sessTag)
+	// Move SESS before TRKS (still after MFST).
+	var reordered []byte
+	reordered = append(reordered, raw[:trksStart]...)
+	reordered = append(reordered, raw[sessStart:sessEnd]...)
+	reordered = append(reordered, raw[trksStart:sessStart]...)
+	reordered = append(reordered, raw[sessEnd:]...)
+
+	got, _, err := ReadContainer(writeRaw(t, reordered))
+	if err != nil {
+		t.Fatalf("SESS before TRKS should be accepted: %v", err)
+	}
+	if len(got.Tracks) != 2 || got.Tracks[0].Session != 1 || got.Tracks[1].Session != 2 {
+		t.Fatalf("sessions not preserved: %+v", got.Tracks)
+	}
+}

@@ -191,13 +191,12 @@ TRKS / HASH / DLTA chunks. 856 MB → 329 bytes — about 2.7 million×.
   1 and Mode 2 identically; covered by synthetic round-trip tests
   and the Final Fantasy VIII demo above (`MODE2/2352`), but no
   CD-i / VCD dataset has been exercised end-to-end yet.
-- **Audio-only discs.** No real-disc fixture exercised yet, but the
-  pack path handles audio-leading layouts correctly: pregap emits
-  silent audio (zeros) rather than scrambled Mode 1 zero, matching
-  what Redumper dumps.
 
 ### Refuses or under-performs
 
+- **Audio-only discs** — rejected with `ErrAudioOnlyDisc` (nothing
+  to scramble-pack; pass `--remove-unused-scram` to clean up the
+  unused `.scram`).
 - **Variable write offset** — refused; miniscram can't reconstruct a
   varying offset.
 - **Layout mismatch > 5%** — refused.
@@ -291,9 +290,8 @@ success toast — in [`tools/miniscram-gui/README.md`](./tools/miniscram-gui/REA
 ### Pre-built binary
 
 Download a release binary from
-[Releases](https://github.com/hughobrien/miniscram/releases). Linux,
-macOS, and Windows on amd64 are published; checksums are in
-`SHA256SUMS`.
+[Releases](https://github.com/hughobrien/miniscram/releases). Linux
+and Windows on amd64 are published; checksums are in `SHA256SUMS`.
 
 ### `go install`
 
@@ -340,8 +338,9 @@ chunks          stream of length-prefixed, CRC-protected chunks
 ```
 
 The four critical chunks (`MFST`, `TRKS`, `HASH`, `DLTA`) must each
-appear exactly once. `MFST` is always first; the others may appear
-in any order. PNG-style critical/ancillary case convention applies:
+appear exactly once. `SESS` is an additional critical chunk emitted when
+any track has `session > 1`. `MFST` is always first; the others may
+appear in any order. PNG-style critical/ancillary case convention applies:
 chunks whose 4-byte tag begins with an uppercase ASCII letter are
 critical and must be understood; lowercase tags are ancillary and
 may be safely skipped by readers that don't recognise them. v2
@@ -426,6 +425,16 @@ each track.
 A reader rejects: unknown `algo`, `digest_len` not matching the
 algorithm's expected length, `target` greater than the number of
 tracks, or trailing bytes after the declared count of records.
+
+### `SESS` — session numbers (multi-session only)
+
+Emitted only when at least one track has `session > 1` (single-session
+containers omit it).
+
+| Field | Type | Notes |
+|---|---|---|
+| `track_count` | u16 BE | Must match `TRKS.count` |
+| `session[i]` | u8 | 1-based session number per track in `TRKS` order |
 
 ### `DLTA` — delta payload
 

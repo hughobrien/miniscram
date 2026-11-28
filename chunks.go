@@ -86,6 +86,9 @@ func decodeMFSTPayload(payload []byte) (*Manifest, error) {
 	if err != nil {
 		return nil, fmt.Errorf("MFST scram_size: %w", err)
 	}
+	if !r.eof() {
+		return nil, fmt.Errorf("MFST: %d trailing bytes", len(payload)-r.pos)
+	}
 	return &Manifest{
 		ToolVersion:      string(tv),
 		CreatedUnix:      int64(created),
@@ -396,7 +399,7 @@ func readChunk(r io.Reader) ([4]byte, []byte, error) {
 	var tag [4]byte
 	copy(tag[:], head[:4])
 	length := binary.BigEndian.Uint32(head[4:8])
-	if tag != dltaTag && int(length) > chunkLengthCap {
+	if tag != dltaTag && length > chunkLengthCap {
 		return tag, nil, fmt.Errorf("chunk %q length %d exceeds 16 MiB cap", tag, length)
 	}
 	payload := make([]byte, length)

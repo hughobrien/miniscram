@@ -344,6 +344,7 @@ type model struct {
 	redumpMu     sync.Mutex
 	redumpLookup *redumpLookupService
 	invalidate   func()
+	uiCh         chan func()
 
 	redumpUsername string
 	redumpStatus   string
@@ -368,6 +369,22 @@ type model struct {
 type copyEntry struct {
 	click *widget.Clickable
 	value string
+}
+
+// postUI schedules fn to run on the Gio UI goroutine when the window
+// loop is active (uiCh != nil), or runs it synchronously in headless tests.
+func (m *model) postUI(fn func()) {
+	if m == nil {
+		return
+	}
+	if m.uiCh == nil {
+		fn()
+		return
+	}
+	m.uiCh <- fn
+	if m.invalidate != nil {
+		m.invalidate()
+	}
 }
 
 func (m *model) load(p string) {
@@ -839,7 +856,7 @@ func revealInFolder(path string) {
 //
 // The probe runs at startup; failure drives the CLI-missing banner.
 func probeCLI(binary string) (string, error) {
-	out, err := exec.Command(binary, "--version").Output()
+	out, err := exec.Command(binary, "--version").CombinedOutput()
 	if err != nil {
 		return "", err
 	}
@@ -961,6 +978,11 @@ func main() {
 		mdl.redumpStatus = "Not configured"
 	}
 
+	w := new(app.Window)
+	w.Option(app.Title("miniscram-gui"), app.Size(unit.Dp(1000), unit.Dp(820)))
+	mdl.invalidate = func() { w.Invalidate() }
+	mdl.uiCh = make(chan func(), 64)
+
 	switch a := resolveStartupAction(*loadPath, flag.Args()); a.Kind {
 	case "dir":
 		mdl.queue.addPaths(mdl, []string{a.Path})
@@ -1024,9 +1046,6 @@ func main() {
 	}
 
 	go func() {
-		w := new(app.Window)
-		w.Option(app.Title("miniscram-gui"), app.Size(unit.Dp(1000), unit.Dp(820)))
-		mdl.invalidate = func() { w.Invalidate() }
 		if err := loop(w, mdl); err != nil {
 			fmt.Println(err)
 			os.Exit(1)
@@ -1115,6 +1134,14 @@ func loop(w *app.Window, mdl *model) error {
 			}
 			return e.Err
 		case app.FrameEvent:
+			for drained := true; drained; {
+				select {
+				case fn := <-mdl.uiCh:
+					fn()
+				default:
+					drained = false
+				}
+			}
 			gtx := app.NewContext(&ops, e)
 
 			// Register the entire window area as a drag-and-drop target for
@@ -1237,10 +1264,7 @@ func loop(w *app.Window, mdl *model) error {
 					if err != nil || p == "" {
 						return
 					}
-					mdl.loadAndFocus(p)
-					if mdl.invalidate != nil {
-						mdl.invalidate()
-					}
+					mdl.postUI(func() { mdl.loadAndFocus(p) })
 				}()
 			}
 			if cliBannerDismissBtn.Clicked(gtx) {
@@ -1264,20 +1288,21 @@ func loop(w *app.Window, mdl *model) error {
 						return
 					}
 					if out == srcPath {
-						eventInsert(mdl.db, eventRec{
-							TS:        time.Now(),
-							Action:    "unpack",
-							InputPath: srcPath,
-							Status:    "fail",
-							Error:     "refused: output path equals source .miniscram",
+						mdl.postUI(func() {
+							eventInsert(mdl.db, eventRec{
+								TS:        time.Now(),
+								Action:    "unpack",
+								InputPath: srcPath,
+								Status:    "fail",
+								Error:     "refused: output path equals source .miniscram",
+							})
+							mdl.refreshStats()
 						})
-						mdl.refreshStats()
-						if mdl.invalidate != nil {
-							mdl.invalidate()
-						}
 						return
 					}
-					mdl.startActionOrSurfaceFailure("unpack", srcPath, out, "unpack", "--progress=json", srcPath, "-o", out)
+					mdl.postUI(func() {
+						mdl.startActionOrSurfaceFailure("unpack", srcPath, out, "unpack", "--progress=json", "-f", srcPath, "-o", out)
+					})
 				}()
 			}
 			if toastDismissBtn.Clicked(gtx) && mdl.toast != nil {
@@ -1302,10 +1327,7 @@ func loop(w *app.Window, mdl *model) error {
 					if err != nil || len(paths) == 0 {
 						return
 					}
-					mdl.queue.addPaths(mdl, paths)
-					if mdl.invalidate != nil {
-						mdl.invalidate()
-					}
+					mdl.postUI(func() { mdl.queue.addPaths(mdl, paths) })
 				}()
 			}
 			if qBtns.AddDir.Clicked(gtx) {
@@ -1314,10 +1336,7 @@ func loop(w *app.Window, mdl *model) error {
 					if err != nil || p == "" {
 						return
 					}
-					mdl.queue.addPaths(mdl, []string{p})
-					if mdl.invalidate != nil {
-						mdl.invalidate()
-					}
+					mdl.postUI(func() { mdl.queue.addPaths(mdl, []string{p}) })
 				}()
 			}
 			if qBtns.DeleteScramCB.Update(gtx) {
@@ -1432,9 +1451,9 @@ func readURIList(r io.Reader) []string {
 		if err != nil || u.Scheme != "file" {
 			continue
 		}
-		p, err := url.QueryUnescape(u.Path)
-		if err != nil {
-			continue
+		p := u.Path
+		if runtime.GOOS == "windows" && len(p) >= 3 && p[0] == '/' && p[2] == ':' {
+			p = p[1:]
 		}
 		paths = append(paths, p)
 	}

@@ -64,7 +64,7 @@ func formatHumanInspect(m *Manifest, magic string, version byte, delta []byte, f
 		sort.Slice(records, func(i, j int) bool { return records[i].off < records[j].off })
 		b.WriteString("overrides:\n")
 		for _, r := range records {
-			lba := int64(r.off)/int64(SectorSize) + int64(m.BinFirstLBA())
+			lba := scramOffsetToLBA(r.off, m.LeadinLBA, m.WriteOffsetBytes)
 			fmt.Fprintf(&b, "  byte_offset=%-12d length=%-5d lba=%d\n", r.off, r.length, lba)
 		}
 	}
@@ -82,7 +82,7 @@ func formatJSONInspect(m *Manifest, delta []byte) ([]byte, error) {
 	}
 	var records []recordOut
 	if _, err := IterateDeltaRecords(delta, func(off uint64, length uint32) error {
-		lba := int64(off)/int64(SectorSize) + int64(m.BinFirstLBA())
+		lba := scramOffsetToLBA(off, m.LeadinLBA, m.WriteOffsetBytes)
 		records = append(records, recordOut{ByteOffset: off, Length: length, LBA: lba})
 		return nil
 	}); err != nil {
@@ -96,6 +96,17 @@ func formatJSONInspect(m *Manifest, delta []byte) ([]byte, error) {
 		DeltaRecords []recordOut `json:"delta_records"`
 	}
 	return json.Marshal(out{Manifest: m, DeltaRecords: records})
+}
+
+// scramOffsetToLBA converts a byte offset in .scram to the disc LBA
+// containing it, accounting for LeadinLBA and WriteOffsetBytes.
+func scramOffsetToLBA(off uint64, leadinLBA int32, writeOffsetBytes int) int64 {
+	rel := int64(off) - int64(writeOffsetBytes)
+	sec := rel / int64(SectorSize)
+	if rel < 0 && rel%int64(SectorSize) != 0 {
+		sec--
+	}
+	return int64(leadinLBA) + sec
 }
 
 // runInspect is the CLI entry point for `miniscram inspect`. Reads the

@@ -172,3 +172,42 @@ func TestCLIInspect(t *testing.T) {
 		}
 	})
 }
+
+func TestInspectOverrideLBA(t *testing.T) {
+	if got := scramOffsetToLBA(0, -45150, 48); got != -45151 {
+		t.Errorf("scramOffsetToLBA(0, -45150, 48) = %d, want -45151", got)
+	}
+	if got := scramOffsetToLBA(48, -45150, 48); got != -45150 {
+		t.Errorf("scramOffsetToLBA(48, -45150, 48) = %d, want -45150", got)
+	}
+	// LBA 0 with LeadinLBA=-45150 and WriteOffsetBytes=-48 is at byte 45150*2352 - 48.
+	offAtLBA0 := uint64(45150*SectorSize - 48)
+	m := sampleManifest()
+	m.LeadinLBA = -45150
+	m.WriteOffsetBytes = -48
+	delta := buildDelta(t, []uint64{offAtLBA0})
+
+	human, err := formatHumanInspect(m, "MSCM", 0x02, delta, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(human, "lba=0\n") {
+		t.Errorf("expected lba=0 in human inspect:\n%s", human)
+	}
+
+	rawJSON, err := formatJSONInspect(m, delta)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var parsed struct {
+		DeltaRecords []struct {
+			LBA int64 `json:"lba"`
+		} `json:"delta_records"`
+	}
+	if err := json.Unmarshal(rawJSON, &parsed); err != nil {
+		t.Fatal(err)
+	}
+	if len(parsed.DeltaRecords) != 1 || parsed.DeltaRecords[0].LBA != 0 {
+		t.Errorf("JSON delta_records = %+v, want LBA=0", parsed.DeltaRecords)
+	}
+}

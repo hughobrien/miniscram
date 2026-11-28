@@ -7,26 +7,28 @@ import (
 )
 
 // deleteUnusedScrams snapshots the queue's accumulator, removes each
-// path, keeps only failed entries in the accumulator, and returns the
-// paths that could not be removed. Errors per file are not surfaced;
-// the caller decides how to message a partial failure.
-//
-// Caller must be the Gio UI goroutine — same goroutine that calls
-// appendUnusedScram. The lock is released between snapshot and
-// replacement; goroutine serialisation is what prevents a newly
-// appended entry from being silently wiped by the replacement.
+// path, drops only successfully removed paths from the accumulator,
+// and returns the paths that could not be removed. Errors per file are
+// not surfaced; the caller decides how to message a partial failure.
 func deleteUnusedScrams(q *queueModel) []string {
 	snap := q.snapshotUnusedScrams()
+	deleted := make(map[string]bool, len(snap))
 	var failed []string
-	var failedEntries []unusedScram
 	for _, u := range snap {
 		if err := os.Remove(u.Path); err != nil {
 			failed = append(failed, u.Path)
-			failedEntries = append(failedEntries, u)
+		} else {
+			deleted[u.Path] = true
 		}
 	}
 	q.mu.Lock()
-	q.unusedScrams = failedEntries
+	kept := q.unusedScrams[:0]
+	for _, u := range q.unusedScrams {
+		if !deleted[u.Path] {
+			kept = append(kept, u)
+		}
+	}
+	q.unusedScrams = kept
 	q.mu.Unlock()
 	return failed
 }

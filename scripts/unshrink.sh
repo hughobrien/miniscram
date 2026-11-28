@@ -1,5 +1,5 @@
 #! /usr/bin/env nix-shell
-#! nix-shell -i zsh -p mame-tools redumper
+#! nix-shell -i zsh -p mame-tools redumper zstd
 
 set -xeuo pipefail
 
