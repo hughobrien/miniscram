@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -422,5 +423,96 @@ func TestCLIUnpackVerifyWithBinFlag(t *testing.T) {
 	}
 	if got, want := mustHashFile(t, out), mustHashFile(t, splitScram); got != want {
 		t.Fatalf("recovered scram %+v != original %+v", got, want)
+	}
+}
+
+func TestCLIPackMissingScramPrintsError(t *testing.T) {
+	dir := t.TempDir()
+	cuePath := filepath.Join(dir, "disc.cue")
+	cue := "FILE \"disc.bin\" BINARY\n  TRACK 01 MODE1/2352\n    INDEX 01 00:00:00\n"
+	if err := os.WriteFile(cuePath, []byte(cue), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "disc.bin"), make([]byte, SectorSize), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var stderr bytes.Buffer
+	code := run([]string{"pack", cuePath}, io.Discard, &stderr)
+	if code == exitOK {
+		t.Fatal("expected non-zero exit for missing .scram")
+	}
+	if stderr.Len() == 0 {
+		t.Fatal("expected error message on stderr, got empty")
+	}
+}
+
+func TestCLIUnpackExistingOutputPrintsError(t *testing.T) {
+	container := packSyntheticContainer(t)
+	existing := filepath.Join(filepath.Dir(container), "already.scram")
+	if err := os.WriteFile(existing, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var stderr bytes.Buffer
+	code := run([]string{"unpack", container, "-o", existing}, io.Discard, &stderr)
+	if code == exitOK {
+		t.Fatal("expected non-zero exit when output exists without -f")
+	}
+	if !strings.Contains(stderr.String(), "already exists") {
+		t.Fatalf("expected 'already exists' on stderr, got %q", stderr.String())
+	}
+}
+
+func TestSignalCleanupRemovesTrackedTemps(t *testing.T) {
+	dir := t.TempDir()
+	tracked := filepath.Join(dir, "tracked.tmp")
+	untracked := filepath.Join(dir, "untracked.tmp")
+	for _, p := range []string{tracked, untracked} {
+		if err := os.WriteFile(p, []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	trackTemp(tracked)
+	trackTemp(untracked)
+	untrackTemp(untracked)
+
+	var gotCode int
+	handleSignal(syscall.SIGTERM, func(code int) { gotCode = code })
+	if gotCode != 143 {
+		t.Errorf("SIGTERM exit code = %d, want 143", gotCode)
+	}
+	if _, err := os.Stat(tracked); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("tracked temp file still exists: err=%v", err)
+	}
+	if _, err := os.Stat(untracked); err != nil {
+		t.Errorf("untracked temp file should remain: err=%v", err)
+	}
+	if got := trackedTempCount(); got != 0 {
+		t.Errorf("trackedTempCount() = %d, want 0", got)
+	}
+
+	handleSignal(os.Interrupt, func(code int) { gotCode = code })
+	if gotCode != 130 {
+		t.Errorf("SIGINT exit code = %d, want 130", gotCode)
+	}
+}
+
+func TestPackUnpackVerifyLeaveNoTrackedTemps(t *testing.T) {
+	container := packSyntheticContainer(t)
+	if got := trackedTempCount(); got != 0 {
+		t.Fatalf("after Pack, trackedTempCount = %d, want 0", got)
+	}
+	if err := Verify(VerifyOptions{ContainerPath: container}, NewReporter(io.Discard, true)); err != nil {
+		t.Fatalf("Verify: %v", err)
+	}
+	if got := trackedTempCount(); got != 0 {
+		t.Fatalf("after Verify, trackedTempCount = %d, want 0", got)
+	}
+	out := filepath.Join(filepath.Dir(container), "reconstructed.scram")
+	if err := Unpack(UnpackOptions{ContainerPath: container, OutputPath: out, Verify: true}, NewReporter(io.Discard, true)); err != nil {
+		t.Fatalf("Unpack: %v", err)
+	}
+	if got := trackedTempCount(); got != 0 {
+		t.Fatalf("after Unpack, trackedTempCount = %d, want 0", got)
 	}
 }

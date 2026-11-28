@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -352,16 +353,33 @@ func TestProbeCLI_Missing(t *testing.T) {
 	}
 }
 
+func TestProbeCLI_StderrVersion(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell script helper is unix-only")
+	}
+	script := filepath.Join(t.TempDir(), "fake-miniscram")
+	if err := os.WriteFile(script, []byte("#!/bin/sh\necho \"miniscram v1.2.3\" >&2\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	v, err := probeCLI(script)
+	if err != nil {
+		t.Fatalf("probeCLI: %v", err)
+	}
+	if v != "v1.2.3" {
+		t.Errorf("version = %q, want v1.2.3", v)
+	}
+}
+
 func TestReadURIList(t *testing.T) {
-	body := "# comment\nfile:///tmp/a.cue\nfile:///tmp/b%20space.cue\n\nhttp://example.com/x.cue\n"
+	body := "# comment\nfile:///tmp/a.cue\nfile:///tmp/b%20space.cue\nfile:///tmp/C++%20Guide.cue\nfile:///tmp/100%25.cue\n\nhttp://example.com/x.cue\n"
 	paths := readURIList(strings.NewReader(body))
-	if len(paths) != 2 {
-		t.Fatalf("got %d paths, want 2: %v", len(paths), paths)
+	want := []string{"/tmp/a.cue", "/tmp/b space.cue", "/tmp/C++ Guide.cue", "/tmp/100%.cue"}
+	if len(paths) != len(want) {
+		t.Fatalf("got %d paths, want %d: %v", len(paths), len(want), paths)
 	}
-	if paths[0] != "/tmp/a.cue" {
-		t.Errorf("paths[0] = %q", paths[0])
-	}
-	if paths[1] != "/tmp/b space.cue" {
-		t.Errorf("paths[1] = %q (percent-decoding broken?)", paths[1])
+	for i := range want {
+		if paths[i] != want[i] {
+			t.Errorf("paths[%d] = %q, want %q", i, paths[i], want[i])
+		}
 	}
 }

@@ -111,6 +111,8 @@ func Pack(opts PackOptions, r Reporter) error {
 	// 2. stat scram.
 	scramInfo, err := os.Stat(opts.ScramPath)
 	if err != nil {
+		st = r.Step("stat scram " + opts.ScramPath)
+		st.Fail(err)
 		return err
 	}
 	scramSize := scramInfo.Size()
@@ -162,32 +164,17 @@ func Pack(opts PackOptions, r Reporter) error {
 	}
 	st.Done("%s", scramHashes.SHA256[:12])
 
-	// 6. build the scram prediction (ε̂ in Hauenstein's notation) plus
-	// delta in one pass over the multi-bin stream.
+	// 6. build the scram prediction (ε̂ in Hauenstein's notation) and
+	// capture the delta in one pass over the multi-bin stream.
 	st = r.Step("building scram prediction + delta")
-	hatPath, deltaPath, errSectors, deltaSize, passThroughs, err := buildHatAndDelta(opts, resolved.Files, tracks, scramSize, writeOffsetBytes, binSectors)
-	if err != nil {
-		st.Fail(err)
-		return err
-	}
-	defer os.Remove(deltaPath)
-	hatRemoved := false
-	defer func() {
-		if !hatRemoved {
-			_ = os.Remove(hatPath)
-		}
-	}()
-	if err := os.Remove(hatPath); err == nil {
-		hatRemoved = true
-	}
-	deltaBytes, err := os.ReadFile(deltaPath)
+	deltaBytes, errSectors, passThroughs, err := buildPackDelta(opts, resolved.Files, tracks, scramSize, writeOffsetBytes, binSectors)
 	if err != nil {
 		st.Fail(err)
 		return err
 	}
 	overrideRecords, _ := IterateDeltaRecords(deltaBytes, func(off uint64, length uint32) error { return nil })
 	st.Done("%d disagreeing sector(s) → %d override record(s), %d pass-through(s), delta %d bytes",
-		len(errSectors), overrideRecords, passThroughs, deltaSize)
+		len(errSectors), overrideRecords, passThroughs, len(deltaBytes))
 
 	// 7. assemble manifest and write container.
 	m := &Manifest{
@@ -477,19 +464,20 @@ func checkConstantOffset(scramPath string, scramSize int64, leadinLBA int32) err
 	// sync that passes validateSyncCandidate. Returns (-1, nil) if none.
 	findValidSyncFrom := func(startAt int64) (int, bool, error) {
 		const chunkSize = 128 * 1024
+		buf := make([]byte, chunkSize)
 		pos := startAt
 		for pos < scramSize {
 			readLen := int64(chunkSize)
 			if pos+readLen > scramSize {
 				readLen = scramSize - pos
 			}
-			buf := make([]byte, readLen)
-			if _, err := f.ReadAt(buf, pos); err != nil && err != io.EOF {
+			chunk := buf[:readLen]
+			if _, err := f.ReadAt(chunk, pos); err != nil && err != io.EOF {
 				return 0, false, err
 			}
 			searchPos := 0
 			for {
-				idx := bytes.Index(buf[searchPos:], Sync[:])
+				idx := bytes.Index(chunk[searchPos:], Sync[:])
 				if idx < 0 {
 					break
 				}
@@ -628,39 +616,17 @@ func validateGapSync(f io.ReaderAt, syncOff int64, leadinLBA int32, writeOffsetB
 	return decodedLBA, true
 }
 
-// buildHatAndDelta produces the ε̂ temp file and the delta temp file
-// in one pass. Returns paths to both plus the override LBA list and
-// the delta payload size in bytes.
-func buildHatAndDelta(opts PackOptions, files []ResolvedFile, tracks []Track, scramSize int64, writeOffsetBytes int, binSectors int32) (string, string, []int32, int64, int, error) {
-	hatFile, err := os.CreateTemp(filepath.Dir(opts.OutputPath), "miniscram-hat-*")
-	if err != nil {
-		return "", "", nil, 0, 0, err
-	}
-	hatPath := hatFile.Name()
-	deltaFile, err := os.CreateTemp(filepath.Dir(opts.OutputPath), "miniscram-delta-*")
-	if err != nil {
-		hatFile.Close()
-		os.Remove(hatPath)
-		return "", "", nil, 0, 0, err
-	}
-	deltaPath := deltaFile.Name()
-
+// buildPackDelta streams ε̂ against scram in one pass and returns the
+// encoded delta payload, the override LBA list, and pass-through count.
+func buildPackDelta(opts PackOptions, files []ResolvedFile, tracks []Track, scramSize int64, writeOffsetBytes int, binSectors int32) ([]byte, []int32, int, error) {
 	binReader, closeBin, err := OpenBinStream(files)
 	if err != nil {
-		hatFile.Close()
-		deltaFile.Close()
-		os.Remove(hatPath)
-		os.Remove(deltaPath)
-		return "", "", nil, 0, 0, err
+		return nil, nil, 0, err
 	}
 	defer closeBin()
 	scramFile, err := os.Open(opts.ScramPath)
 	if err != nil {
-		hatFile.Close()
-		deltaFile.Close()
-		os.Remove(hatPath)
-		os.Remove(deltaPath)
-		return "", "", nil, 0, 0, err
+		return nil, nil, 0, err
 	}
 	defer scramFile.Close()
 
@@ -673,33 +639,20 @@ func buildHatAndDelta(opts PackOptions, files []ResolvedFile, tracks []Track, sc
 		Tracks:           tracks,
 		SessionGaps:      derivedSessionGaps(tracks),
 	}
-	enc := NewDeltaEncoder(deltaFile)
-	errs, mismatched, passThroughs, err := BuildEpsilonHat(hatFile, params, binReader, scramFile, enc.Append)
-	hatFile.Sync()
-	deltaFile.Sync()
-	hatFile.Close()
-	if _, cerr := enc.Close(); err == nil && cerr != nil {
-		err = cerr
-	}
-	deltaFile.Close()
+	var deltaBuf bytes.Buffer
+	enc := NewDeltaEncoder(&deltaBuf)
+	errs, mismatched, passThroughs, err := BuildEpsilonHat(io.Discard, params, binReader, scramFile, enc.Append)
 	if err != nil {
-		os.Remove(hatPath)
-		os.Remove(deltaPath)
-		return "", "", nil, 0, 0, err
+		return nil, nil, 0, err
+	}
+	if _, cerr := enc.Close(); cerr != nil {
+		return nil, nil, 0, cerr
 	}
 	totalDisc := TotalLBAs(scramSize, writeOffsetBytes)
 	if err := CheckLayoutMismatch(errs, mismatched, totalDisc); err != nil {
-		os.Remove(hatPath)
-		os.Remove(deltaPath)
-		return "", "", nil, 0, 0, err
+		return nil, nil, 0, err
 	}
-	deltaInfo, err := os.Stat(deltaPath)
-	if err != nil {
-		os.Remove(hatPath)
-		os.Remove(deltaPath)
-		return "", "", nil, 0, 0, err
-	}
-	return hatPath, deltaPath, errs, deltaInfo.Size(), passThroughs, nil
+	return deltaBuf.Bytes(), errs, passThroughs, nil
 }
 
 func hasMultipleSessions(tracks []Track) bool {

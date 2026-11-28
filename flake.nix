@@ -159,6 +159,17 @@
               runHook postCheck
             '';
           });
+
+          guiGate = miniscramGuiPkg.overrideAttrs (_: {
+            pname = "miniscram-gui-ci-gate";
+            doCheck = true;
+            checkPhase = ''
+              runHook preCheck
+              export HOME="$TMPDIR"
+              go vet ./...
+              runHook postCheck
+            '';
+          });
         in
         {
           packages = {
@@ -217,8 +228,12 @@
               paths = [
                 lint
                 goGate
-              ];
+              ]
+              ++ pkgs.lib.optionals pkgs.stdenv.hostPlatform.isLinux [ guiGate ];
             };
+          }
+          // pkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
+            inherit guiGate;
           };
 
           formatter = pkgs.nixfmt;

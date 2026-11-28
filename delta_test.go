@@ -93,6 +93,13 @@ func TestDeltaApplyRejectsInvalid(t *testing.T) {
 			t.Fatalf("expected implausible-length error; got %v", err)
 		}
 	})
+	t.Run("out-of-range-offset", func(t *testing.T) {
+		bad := []byte{0, 0, 0, 1, 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0xFF}
+		err := ApplyDelta(nop, bytes.NewReader(bad))
+		if err == nil || !bytes.Contains([]byte(err.Error()), []byte("out-of-range offset")) {
+			t.Fatalf("expected out-of-range-offset error; got %v", err)
+		}
+	})
 }
 
 func TestIterateDeltaRecords(t *testing.T) {

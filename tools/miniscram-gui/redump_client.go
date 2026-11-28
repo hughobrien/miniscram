@@ -59,7 +59,12 @@ func parseRedumpDiscSHA1s(body string) []string {
 }
 
 func (c *redumpClient) Login(username, password string) error {
-	resp, err := c.http.Get(c.forumBase + "/login/")
+	loginReq, err := http.NewRequest(http.MethodGet, c.forumBase+"/login/", nil)
+	if err != nil {
+		return err
+	}
+	loginReq.Header.Set("User-Agent", userAgent)
+	resp, err := c.http.Do(loginReq)
 	if err != nil {
 		return err
 	}
@@ -110,6 +115,9 @@ func (c *redumpClient) Fetch(hash string) *redumpEntry {
 		return &redumpEntry{State: "err", CheckedUnix: now}
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode >= 400 {
+		return &redumpEntry{State: "err", CheckedUnix: now}
+	}
 	final := resp.Request.URL.String()
 	if !strings.Contains(final, "/disc/") {
 		return &redumpEntry{State: "miss", CheckedUnix: now}

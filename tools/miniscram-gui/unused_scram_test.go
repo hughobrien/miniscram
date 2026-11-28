@@ -121,3 +121,26 @@ func TestHandleDeleteUnusedScrams_PartialFailureToastAndRemaining(t *testing.T) 
 		t.Fatalf("remaining unused scrams = %+v, want only %s", remaining, missing)
 	}
 }
+
+func TestDeleteUnusedScrams_PreservesConcurrentAppend(t *testing.T) {
+	dir := t.TempDir()
+	a := filepath.Join(dir, "a.scram")
+	if err := os.WriteFile(a, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	q := newQueueModel()
+	q.appendUnusedScram(unusedScram{Path: a, Size: 1})
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		q.appendUnusedScram(unusedScram{Path: filepath.Join(dir, "new.scram"), Size: 2})
+	}()
+	deleteUnusedScrams(q)
+	<-done
+
+	remaining := q.snapshotUnusedScrams()
+	if len(remaining) != 1 || remaining[0].Path != filepath.Join(dir, "new.scram") {
+		t.Fatalf("remaining = %+v, want new.scram preserved", remaining)
+	}
+}

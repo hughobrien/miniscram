@@ -291,6 +291,15 @@ func (q *queueModel) cancelRemainingReady() {
 	}
 }
 
+func (q *queueModel) indexByID(id int64) int {
+	for i, it := range q.items {
+		if it.ID == id {
+			return i
+		}
+	}
+	return -1
+}
+
 func (q *queueModel) markRunning(idx int) {
 	q.items[idx].State = qRunning
 	q.items[idx].StartedAt = time.Now()
@@ -367,12 +376,14 @@ func (q *queueModel) drain(mdl *model) {
 		}
 		q.markRunning(idx)
 		item := q.items[idx]
+		itemID := item.ID
 		autoFollow := q.autoFollow
 		deleteScram := q.deleteScram
 		q.mu.Unlock()
 
 		if autoFollow && mdl != nil {
-			mdl.load(item.CuePath)
+			cuePath := item.CuePath
+			mdl.postUI(func() { mdl.load(cuePath) })
 		}
 		if mdl != nil && mdl.invalidate != nil {
 			mdl.invalidate()
@@ -386,7 +397,9 @@ func (q *queueModel) drain(mdl *model) {
 
 		if err := mdl.runner.Start("pack", item.CuePath, out, args...); err != nil {
 			q.mu.Lock()
-			q.markFailed(idx, err.Error())
+			if curIdx := q.indexByID(itemID); curIdx != -1 {
+				q.markFailed(curIdx, err.Error())
+			}
 			q.mu.Unlock()
 			continue
 		}
@@ -394,14 +407,16 @@ func (q *queueModel) drain(mdl *model) {
 		res := <-mdl.runner.done
 
 		q.mu.Lock()
-		q.recordResult(idx, res)
-		item = q.items[idx] // refresh for buildEventRec
+		if curIdx := q.indexByID(itemID); curIdx != -1 {
+			q.recordResult(curIdx, res)
+			item = q.items[curIdx] // refresh for buildEventRec
+		}
 		q.mu.Unlock()
 
 		if mdl != nil && mdl.db != nil {
 			ev := buildEventRec(mdl, "pack", item.CuePath, out, res)
 			eventInsert(mdl.db, ev)
-			mdl.refreshStats()
+			mdl.postUI(func() { mdl.refreshStats() })
 		}
 		// Mirror the single-file flow's post-pack auto-load: switch the
 		// right pane onto the freshly written .miniscram. For the last
@@ -411,7 +426,8 @@ func (q *queueModel) drain(mdl *model) {
 		// Gated on autoFollow because the user may have taken control
 		// of the right pane mid-queue and we don't want to yank it.
 		if autoFollow && res.Status == "success" && mdl != nil {
-			mdl.load(out)
+			outPath := out
+			mdl.postUI(func() { mdl.load(outPath) })
 		}
 		if mdl != nil && mdl.invalidate != nil {
 			mdl.invalidate()

@@ -51,14 +51,19 @@ type BuildParams struct {
 // mismatches to prove that the caller's parameters don't actually
 // describe the .scram on disk.
 type LayoutMismatchError struct {
-	BinSectors    int32
-	ErrorSectors  []int32 // capped at 10 for the message
-	MismatchRatio float64
+	BinSectors        int32
+	MismatchedSectors int
+	ErrorSectors      []int32 // capped at 10 for the message
+	MismatchRatio     float64
 }
 
 func (e *LayoutMismatchError) Error() string {
+	count := e.MismatchedSectors
+	if count == 0 {
+		count = len(e.ErrorSectors)
+	}
 	return fmt.Sprintf("layout mismatch: %d/%d sectors differ (%.1f%%); first mismatched LBAs: %v",
-		len(e.ErrorSectors), e.BinSectors, e.MismatchRatio*100, e.ErrorSectors)
+		count, e.BinSectors, e.MismatchRatio*100, e.ErrorSectors)
 }
 
 const layoutMismatchAbortRatio = 0.05
@@ -187,13 +192,58 @@ func BuildEpsilonHat(
 	totalLBAs := TotalLBAs(p.ScramSize, p.WriteOffsetBytes)
 	endLBA := p.LeadinLBA + totalLBAs
 
+	var errLBAs []int32
+	var mismatchedSectors int
+	var passThroughs int
+	var scramCur int64
+	var run []byte
+	var runStart int64
+
 	var written int64
 	if p.WriteOffsetBytes > 0 {
-		zeros := make([]byte, p.WriteOffsetBytes)
+		leadZeroLen := int64(p.WriteOffsetBytes)
+		if leadZeroLen > p.ScramSize {
+			leadZeroLen = p.ScramSize
+		}
+		zeros := make([]byte, leadZeroLen)
 		if _, err := out.Write(zeros); err != nil {
 			return nil, 0, 0, err
 		}
-		written = int64(p.WriteOffsetBytes)
+		written = leadZeroLen
+		if scram != nil {
+			leadScram := make([]byte, leadZeroLen)
+			if _, err := io.ReadFull(scram, leadScram); err != nil {
+				return nil, 0, 0, fmt.Errorf("reading scram at 0: %w", err)
+			}
+			scramCur = leadZeroLen
+			leadMismatch := false
+			for i := int64(0); i < leadZeroLen; i++ {
+				if leadScram[i] != 0 {
+					if len(run) == 0 {
+						runStart = i
+					}
+					run = append(run, leadScram[i])
+					leadMismatch = true
+				} else if len(run) > 0 {
+					if onMismatch != nil {
+						onMismatch(runStart, run)
+					}
+					run = run[:0]
+				}
+			}
+			if leadMismatch {
+				mismatchedSectors++
+				if len(errLBAs) < errorSectorsListCap {
+					errLBAs = append(errLBAs, p.LeadinLBA-1)
+				}
+			}
+		}
+		if written >= p.ScramSize {
+			if scram != nil && len(run) > 0 && onMismatch != nil {
+				onMismatch(runStart, run)
+			}
+			return errLBAs, mismatchedSectors, passThroughs, nil
+		}
 	}
 	skipFirst := 0
 	if p.WriteOffsetBytes < 0 {
@@ -202,10 +252,6 @@ func BuildEpsilonHat(
 
 	binBuf := make([]byte, SectorSize)
 	scramBuf := make([]byte, SectorSize)
-	var errLBAs []int32
-	var mismatchedSectors int
-	var passThroughs int
-	var scramCur int64
 
 	advanceScram := func(target int64) error {
 		if scram == nil || target <= scramCur {
@@ -217,9 +263,6 @@ func BuildEpsilonHat(
 		scramCur = target
 		return nil
 	}
-
-	var run []byte
-	var runStart int64
 
 	for lba := p.LeadinLBA; lba < endLBA; lba++ {
 		var sec [SectorSize]byte
@@ -343,9 +386,10 @@ func CheckLayoutMismatch(errLBAs []int32, mismatchedSectors int, totalDiscSector
 		head = head[:10]
 	}
 	return &LayoutMismatchError{
-		BinSectors:    totalDiscSectors,
-		ErrorSectors:  head,
-		MismatchRatio: ratio,
+		BinSectors:        totalDiscSectors,
+		MismatchedSectors: mismatchedSectors,
+		ErrorSectors:      head,
+		MismatchRatio:     ratio,
 	}
 }
 

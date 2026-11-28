@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 // Sentinel errors. See pack.go for the rationale.
@@ -34,7 +35,10 @@ func Unpack(opts UnpackOptions, r Reporter) error {
 
 	if !opts.Force {
 		if _, err := os.Stat(opts.OutputPath); err == nil {
-			return fmt.Errorf("output %s already exists (pass -f / --force to overwrite)", opts.OutputPath)
+			err := fmt.Errorf("output %s already exists (pass -f / --force to overwrite)", opts.OutputPath)
+			st := r.Step("checking output " + opts.OutputPath)
+			st.Fail(err)
+			return err
 		}
 	}
 
@@ -80,7 +84,11 @@ func Unpack(opts UnpackOptions, r Reporter) error {
 		return err
 	}
 	hatPath := hatFile.Name()
-	defer os.Remove(hatPath)
+	trackTemp(hatPath)
+	defer func() {
+		_ = os.Remove(hatPath)
+		untrackTemp(hatPath)
+	}()
 	binReader, closeBin, err := OpenBinStream(files)
 	if err != nil {
 		hatFile.Close()
@@ -103,53 +111,52 @@ func Unpack(opts UnpackOptions, r Reporter) error {
 		return err
 	}
 	closeBin()
+	st.Done("%d sector(s)", TotalLBAs(m.Scram.Size, m.WriteOffsetBytes))
+
+	// Apply delta to the tempfile before moving it into place at OutputPath.
+	st = r.Step("applying delta")
+	if err := ApplyDelta(hatFile, bytes.NewReader(delta)); err != nil {
+		hatFile.Close()
+		st.Fail(err)
+		return err
+	}
 	if err := hatFile.Sync(); err != nil {
 		hatFile.Close()
 		st.Fail(err)
 		return err
 	}
-	hatFile.Close()
-	st.Done("%d sector(s)", TotalLBAs(m.Scram.Size, m.WriteOffsetBytes))
+	if err := hatFile.Close(); err != nil {
+		st.Fail(err)
+		return err
+	}
+	st.Done("%d byte(s) of delta applied", len(delta))
 
-	// Move the scram prediction file into place at OutputPath.
+	// Move the reconstructed scram file into place at OutputPath.
 	if err := os.Rename(hatPath, opts.OutputPath); err != nil {
 		hatF, oerr := os.Open(hatPath)
 		if oerr != nil {
+			r.Step("moving output").Fail(oerr)
 			return oerr
 		}
 		outF, oerr := os.Create(opts.OutputPath)
 		if oerr != nil {
 			hatF.Close()
+			r.Step("moving output").Fail(oerr)
 			return oerr
 		}
 		_, cerr := io.Copy(outF, hatF)
 		hatF.Close()
-		outF.Close()
+		if closeErr := outF.Close(); cerr == nil && closeErr != nil {
+			cerr = closeErr
+		}
 		os.Remove(hatPath)
 		if cerr != nil {
+			r.Step("moving output").Fail(cerr)
 			return cerr
 		}
+	} else {
+		untrackTemp(hatPath)
 	}
-
-	// Apply delta in-place.
-	st = r.Step("applying delta")
-	outFile, err := os.OpenFile(opts.OutputPath, os.O_RDWR, 0)
-	if err != nil {
-		st.Fail(err)
-		return err
-	}
-	if err := ApplyDelta(outFile, bytes.NewReader(delta)); err != nil {
-		outFile.Close()
-		st.Fail(err)
-		return err
-	}
-	if err := outFile.Sync(); err != nil {
-		outFile.Close()
-		st.Fail(err)
-		return err
-	}
-	outFile.Close()
-	st.Done("%d byte(s) of delta applied", len(delta))
 
 	// Verify recovered scram hashes (unless caller opts out — the Verify
 	// subcommand does this to avoid double-hashing the rebuilt scram).
@@ -222,7 +229,11 @@ func resolveBinSource(dir, binPath string, tracks []Track) (string, []ResolvedFi
 	// 2. Named files all present → use them as recorded.
 	allPresent := true
 	for i := range tracks {
-		if _, err := os.Stat(filepath.Join(dir, tracks[i].Filename)); err != nil {
+		name := tracks[i].Filename
+		if name == "" || name == "." || name == ".." || strings.ContainsAny(name, `/\`) {
+			return "", nil, fmt.Errorf("unsafe track filename %q", name)
+		}
+		if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
 			allPresent = false
 			break
 		}
@@ -255,7 +266,15 @@ func resolveBinSource(dir, binPath string, tracks []Track) (string, []ResolvedFi
 	}
 
 	// 3. Exactly one *.bin in dir → use it.
-	bins, _ := filepath.Glob(filepath.Join(dir, "*.bin"))
+	entries, err := os.ReadDir(dir)
+	var bins []string
+	if err == nil {
+		for _, e := range entries {
+			if !e.IsDir() && strings.EqualFold(filepath.Ext(e.Name()), ".bin") {
+				bins = append(bins, filepath.Join(dir, e.Name()))
+			}
+		}
+	}
 	if len(bins) == 1 {
 		return useSingle(bins[0])
 	}
@@ -300,11 +319,17 @@ func Verify(opts VerifyOptions, r Reporter) error {
 	// filesystem already accommodated similar artifacts at pack time.
 	tmp, err := os.CreateTemp(filepath.Dir(opts.ContainerPath), "miniscram-verify-*")
 	if err != nil {
+		st := r.Step("creating temp file")
+		st.Fail(err)
 		return err
 	}
 	tmpPath := tmp.Name()
+	trackTemp(tmpPath)
 	tmp.Close()
-	defer os.Remove(tmpPath)
+	defer func() {
+		_ = os.Remove(tmpPath)
+		untrackTemp(tmpPath)
+	}()
 
 	// Reuse the unpack path: scramble-test, ReadContainer, bin hash
 	// check, BuildEpsilonHat, ApplyDelta. Verify=false skips Unpack's

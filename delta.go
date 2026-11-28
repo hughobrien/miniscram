@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"io"
+	"math"
 )
 
 // Wire format (big-endian):
@@ -118,17 +119,26 @@ func ApplyDelta(out io.WriterAt, delta io.Reader) error {
 		return fmt.Errorf("reading override count: %w", err)
 	}
 	count := binary.BigEndian.Uint32(hdr[:])
+	var payload []byte
 	for i := uint32(0); i < count; i++ {
 		var rec [12]byte
 		if _, err := io.ReadFull(delta, rec[:]); err != nil {
 			return fmt.Errorf("reading override %d header: %w", i, err)
 		}
-		offset := int64(binary.BigEndian.Uint64(rec[:8]))
+		rawOffset := binary.BigEndian.Uint64(rec[:8])
+		if rawOffset > math.MaxInt64 {
+			return fmt.Errorf("override %d has out-of-range offset %d", i, rawOffset)
+		}
+		offset := int64(rawOffset)
 		length := binary.BigEndian.Uint32(rec[8:])
 		if length == 0 || length > MaxDeltaRecordLength {
 			return fmt.Errorf("override %d has implausible length %d", i, length)
 		}
-		payload := make([]byte, length)
+		if cap(payload) < int(length) {
+			payload = make([]byte, length)
+		} else {
+			payload = payload[:length]
+		}
 		if _, err := io.ReadFull(delta, payload); err != nil {
 			return fmt.Errorf("reading override %d payload: %w", i, err)
 		}
@@ -159,7 +169,7 @@ func IterateDeltaRecords(delta []byte, fn func(off uint64, length uint32) error)
 		if length == 0 || length > MaxDeltaRecordLength {
 			return i, fmt.Errorf("override %d has implausible length %d", i, length)
 		}
-		if pos+int(length) > len(delta) {
+		if int(length) > len(delta)-pos {
 			return i, fmt.Errorf("override %d payload truncated (need %d bytes at offset %d, have %d)",
 				i, length, pos, len(delta)-pos)
 		}

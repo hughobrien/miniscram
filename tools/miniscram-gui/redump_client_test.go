@@ -109,3 +109,17 @@ func TestRedumpClient_ParsesTrackSHA1sFromDiscPage(t *testing.T) {
 		t.Fatalf("sha1s = %v, want %v", got, want)
 	}
 }
+
+func TestRedumpClient_FetchHTTPErrorReturnsErr(t *testing.T) {
+	for _, code := range []int{http.StatusTooManyRequests, http.StatusServiceUnavailable} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(code)
+		}))
+		c := newRedumpClient(srv.URL, srv.URL)
+		e := c.Fetch("abc")
+		srv.Close()
+		if e.State != "err" {
+			t.Errorf("HTTP %d: State = %q, want err", code, e.State)
+		}
+	}
+}

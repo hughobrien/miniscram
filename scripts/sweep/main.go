@@ -187,6 +187,7 @@ func process(db *sql.DB, cue string) error {
 	// scram-sized, deleted at end of pack; verify tempfile, scram-sized,
 	// deleted at end of verify) and the final .miniscram container
 	// (small). All of those land in /tmp where they belong.
+	base := strings.TrimSuffix(filepath.Base(cue), ".cue")
 	srcDir := filepath.Dir(cue)
 	entries, err := os.ReadDir(srcDir)
 	if err != nil {
@@ -202,14 +203,13 @@ func process(db *sql.DB, cue string) error {
 		if err := os.Symlink(src, dst); err != nil {
 			return finalize(db, cue, "FAIL", -1, time.Since(startedAt).Seconds(), 0, 0, "symlink "+e.Name()+": "+err.Error())
 		}
-		if strings.HasSuffix(e.Name(), ".scram") {
+		if e.Name() == base+".scram" {
 			if info, err := os.Stat(src); err == nil {
 				scramSize = info.Size()
 			}
 		}
 	}
 
-	base := strings.TrimSuffix(filepath.Base(cue), ".cue")
 	workCue := filepath.Join(workDir, filepath.Base(cue))
 	out := filepath.Join(workDir, base+".miniscram")
 

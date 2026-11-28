@@ -97,11 +97,13 @@ func WriteContainer(path string, m *Manifest, deltaSrc io.Reader) error {
 	if err != nil {
 		return err
 	}
+	trackTemp(tmp)
 	closed := false
 	defer func() {
 		if !closed {
 			_ = f.Close()
 			_ = os.Remove(tmp)
+			untrackTemp(tmp)
 		}
 	}()
 
@@ -135,7 +137,12 @@ func WriteContainer(path string, m *Manifest, deltaSrc io.Reader) error {
 		return err
 	}
 	closed = true
-	return os.Rename(tmp, path)
+	err = os.Rename(tmp, path)
+	if err != nil {
+		_ = os.Remove(tmp)
+	}
+	untrackTemp(tmp)
+	return err
 }
 
 // ReadContainer parses a v2 .miniscram file and returns its manifest
@@ -164,6 +171,7 @@ func ReadContainer(path string) (*Manifest, []byte, error) {
 		m            *Manifest
 		dlta         []byte
 		hashPayload  []byte
+		sessPayload  []byte
 		seen         = map[[4]byte]int{}
 		firstChunk   [4]byte
 		firstChunkOK bool
@@ -207,12 +215,9 @@ func ReadContainer(path string) (*Manifest, []byte, error) {
 			// generic "HASH before MFST/TRKS".
 			hashPayload = payload
 		case sessTag:
-			if m == nil || m.Tracks == nil {
-				return nil, nil, fmt.Errorf("SESS before MFST/TRKS")
-			}
-			if err := decodeSESSPayload(payload, m.Tracks); err != nil {
-				return nil, nil, err
-			}
+			// Defer SESS decode until post-loop so SESS can appear before TRKS
+			// per the v2 chunk-ordering spec.
+			sessPayload = payload
 		case dltaTag:
 			zr, err := zlib.NewReader(bytes.NewReader(payload))
 			if err != nil {
@@ -240,6 +245,11 @@ func ReadContainer(path string) (*Manifest, []byte, error) {
 	}
 	if err := decodeHASHPayload(hashPayload, m); err != nil {
 		return nil, nil, err
+	}
+	if sessPayload != nil {
+		if err := decodeSESSPayload(sessPayload, m.Tracks); err != nil {
+			return nil, nil, err
+		}
 	}
 	return m, dlta, nil
 }

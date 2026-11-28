@@ -153,7 +153,14 @@ func (r *actionRunner) Start(action, input, output string, args ...string) error
 	return nil
 }
 
-// Cancel sends SIGTERM to the in-flight subprocess. No-op if idle.
+func terminateProcess(p *os.Process) error {
+	if runtime.GOOS == "windows" {
+		return p.Kill()
+	}
+	return p.Signal(syscall.SIGTERM)
+}
+
+// Cancel sends SIGTERM (or Kill on Windows) to the in-flight subprocess. No-op if idle.
 func (r *actionRunner) Cancel() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -161,7 +168,7 @@ func (r *actionRunner) Cancel() {
 		return
 	}
 	r.state.Cancelling = true
-	_ = r.cmd.Process.Signal(syscall.SIGTERM)
+	_ = terminateProcess(r.cmd.Process)
 	if r.invalidate != nil {
 		r.invalidate()
 	}

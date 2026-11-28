@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"math/rand"
+	"strings"
 	"testing"
 	"testing/quick"
 )
@@ -193,6 +194,12 @@ func TestBuilderRefusesAtTooManyMismatches(t *testing.T) {
 	if !errors.As(err, &lme) {
 		t.Fatalf("error %v is not *LayoutMismatchError", err)
 	}
+	if lme.MismatchedSectors != 100 {
+		t.Errorf("MismatchedSectors = %d, want 100", lme.MismatchedSectors)
+	}
+	if !strings.Contains(lme.Error(), "100/") {
+		t.Errorf("Error() = %q, want 100/ count", lme.Error())
+	}
 }
 
 func TestRegionAt(t *testing.T) {
@@ -295,4 +302,47 @@ func TestDerivedSessionGaps(t *testing.T) {
 			t.Errorf("LeadoutSectors=%d; want %d", g.LeadoutSectors, 13000-4500-150)
 		}
 	})
+}
+
+func TestBuilderPositiveWriteOffsetLeadingBytes(t *testing.T) {
+	for _, wo := range []int{48, 2588} {
+		t.Run(fmt.Sprintf("offset=%d", wo), func(t *testing.T) {
+			bin, scram, params := synthDiscRaw(t, 10, wo, 5, 0x01, "MODE1/2352")
+			// Put non-zero bytes in [0, wo) and cross the boundary at wo.
+			scram[0] = 0xAA
+			scram[wo-1] = 0xBB
+			scram[wo] ^= 0xFF
+
+			var hat bytes.Buffer
+			var deltaBuf bytes.Buffer
+			enc := NewDeltaEncoder(&deltaBuf)
+			errs, mismatched, _, err := BuildEpsilonHat(&hat, params, bytes.NewReader(bin), bytes.NewReader(scram), enc.Append)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := enc.Close(); err != nil {
+				t.Fatal(err)
+			}
+			if len(errs) == 0 || mismatched == 0 {
+				t.Fatalf("expected mismatch for non-zero leading bytes, got errs=%v mismatched=%d", errs, mismatched)
+			}
+			rebuilt := append([]byte{}, hat.Bytes()...)
+			if err := ApplyDelta(sliceWriterAt(rebuilt), bytes.NewReader(deltaBuf.Bytes())); err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Equal(rebuilt, scram) {
+				t.Fatalf("rebuilt scram does not match original for writeOffset=%d", wo)
+			}
+		})
+	}
+}
+
+type sliceWriterAt []byte
+
+func (s sliceWriterAt) WriteAt(p []byte, off int64) (int, error) {
+	if off < 0 || off+int64(len(p)) > int64(len(s)) {
+		return 0, fmt.Errorf("out of bounds write at %d len %d", off, len(p))
+	}
+	copy(s[off:], p)
+	return len(p), nil
 }

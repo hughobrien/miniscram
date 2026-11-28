@@ -85,6 +85,13 @@ jobs:
             libgl1-mesa-dev libegl-dev libwayland-dev libvulkan-dev \
             pkg-config
 
+      - name: Vet and test
+        working-directory: tools/miniscram-gui
+        shell: bash
+        run: |
+          go vet ./...
+          go test ./...
+
       - name: Build
         working-directory: tools/miniscram-gui
         shell: bash
