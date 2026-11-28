@@ -1,4 +1,4 @@
-# CLAUDE.md — `scripts/sweep`
+# `scripts/sweep`
 
 A SQLite-backed pack-and-verify sweep over a local CD-ROM corpus. Each
 invocation processes up to `maxPerRun` (10) pending cases and exits;
