@@ -57,20 +57,20 @@
           # X11 stack + Wayland + GL + Vulkan; pkg-config and a C toolchain
           # are provided via stdenv.
           guiNativeBuildInputs = [ pkgs.pkg-config ];
-          guiBuildInputs = [
-            pkgs.libGL
-            pkgs.libxkbcommon
-            pkgs.wayland
-            pkgs.vulkan-headers
-            pkgs.vulkan-loader
-            pkgs.libxcb
-            pkgs.libx11
-            pkgs.libxcursor
-            pkgs.libxfixes
-            pkgs.libxi
-            pkgs.libxinerama
-            pkgs.libxrandr
-            pkgs.libxxf86vm
+          guiBuildInputs = with pkgs; [
+            libGL
+            libxkbcommon
+            wayland
+            vulkan-headers
+            vulkan-loader
+            libxcb
+            libx11
+            libxcursor
+            libxfixes
+            libxi
+            libxinerama
+            libxrandr
+            libxxf86vm
           ];
 
           miniscramPkg = pkgs.buildGoModule {
@@ -177,13 +177,14 @@
 
           devShells = {
             default = pkgs.mkShell {
-              packages = [
-                pkgs.go
-                pkgs.gopls
-                pkgs.gotools
-              ]
-              ++ pkgs.lib.optionals pkgs.stdenv.hostPlatform.isLinux [ pkgs.clang ]
-              ++ ciLib.devShellPackages;
+              packages =
+                (with pkgs; [
+                  go
+                  gopls
+                  gotools
+                ])
+                ++ pkgs.lib.optionals pkgs.stdenv.hostPlatform.isLinux [ pkgs.clang ]
+                ++ ciLib.devShellPackages;
               env = ciLib.devShellEnv // {
                 GOTOOLCHAIN = "local";
               };
@@ -196,12 +197,13 @@
             gui = pkgs.mkShell {
               nativeBuildInputs = guiNativeBuildInputs;
               buildInputs = guiBuildInputs;
-              packages = [
-                pkgs.go
-                pkgs.gopls
-                pkgs.gotools
-              ]
-              ++ ciLib.devShellPackages;
+              packages =
+                (with pkgs; [
+                  go
+                  gopls
+                  gotools
+                ])
+                ++ ciLib.devShellPackages;
               env = ciLib.devShellEnv // {
                 GOTOOLCHAIN = "local";
               };
