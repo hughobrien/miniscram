@@ -51,7 +51,7 @@ Don't change these constants without independently regenerating the table from E
 - `nix build .#miniscram-gui` — build the Gio desktop wrapper (Linux only).
 - `nix develop` — shell with Nix-pinned Go (`GOTOOLCHAIN=local`), `gopls`, `gotools`, and shared CI linters (`nixfmt`, `statix`, `deadnix`, `actionlint`, `rumdl`, etc.).
 - `cycle test-fast` — fast stage (`gofmt`, `go vet ./...`, `go test ./...`).
-- `cycle test-slow` — full local checks (`go test -race ./...`, `nixfmt --check`, `statix`, `deadnix`, `actionlint`, `rumdl`).
+- `cycle test-all` — full local checks (superset of `test-fast`; adds `go test -race ./...`, `nixfmt --check`, `statix`, `deadnix`, `actionlint`, `rumdl`).
 - `nix develop -c go test -tags redump_data ./...` — runs `e2e_redump_test.go` against real Redumper dumps stored in `test-discs/<name>/` (gitignored, e.g. `test-discs/half-life/`). Each fixture row asserts byte-exact round-trip plus per-fixture bounds (error count, delta size, container size).
 
 ### Property tests are first-class
@@ -60,7 +60,7 @@ When a function has a clean invariant — round-trip (`f(g(x)) == x`), idempoten
 
 ## Workflow conventions
 
-- **Forgejo + `cycle` workflow.** `main` is protected on `forgejo.wg` (PR required, `ci / gate (pull_request)` required). Use `cycle start <normal|hard> <issue...>` or `cycle adhoc <normal|hard> <brief-file>` to work in a clean worktree, verify with `cycle test-fast` and `cycle test-slow`, and ship with `cycle commit <msg-file>`, `cycle merge`, and `cycle debrief <summary-file>`. Shared Forge rules (`cycle`, Nix, CI) live in the global `forge` skill (`ci/.claude/skills/forge/SKILL.md`).
+- **Forgejo + `cycle` workflow.** `main` is protected on `forgejo.wg` (PR required, `ci / gate (pull_request)` required). Use `cycle` by default for development rather than editing `main` directly (see [cycle usage](https://forgejo.wg/hughobrien/cycle/src/branch/main/EXAMPLES.md)): start with `cycle start` / `cycle adhoc`, verify with `cycle test-fast` or `cycle test-all` (never both), and ship with `cycle commit`, `cycle merge`, and `cycle debrief`. Shared Forge rules (`cycle`, Nix, CI) live in the global `forge` skill (`ci/.claude/skills/forge/SKILL.md`).
 - **Sandbox (`BypassSandbox: true`).** Commands invoking `cycle`, `nix`, `tea`, or network `git` operations require `BypassSandbox: true` in sandboxed tool runners.
 - **Stage files explicitly** — `git add path/to/file.go`. Avoid `git add -A` when local fixtures exist because multi-GB fixture data (e.g., `test-discs/half-life/`) could be swept into the index if unignored.
 - `/tmp` is RAM-backed (2 GB tmpfs). Pack/verify artifacts can hit ~1.3 GiB peak for half-life — write them next to the cuesheet, not in `/tmp`.
