@@ -6,7 +6,7 @@ Compact preservation of Redumper `.scram` CD-ROM dumps. Human-facing docs live i
 
 - `*.go` — single Go package `main`, ~5K lines. Notable files: `chunks.go` (v2 chunk-framing primitives + per-tag codecs), `manifest.go` (container `WriteContainer`/`ReadContainer` orchestration), `ecma130.go` (CD-ROM scrambler/EDC/ECC tables + `buildScrambleTable`).
 - `tools/miniscram-gui/` — optional Gio desktop wrapper with its own `go.mod` (`nix build .#miniscram-gui` or `nix develop .#gui` on Linux).
-- `scripts/sweep/` — SQLite-backed corpus harness in its own `go.mod` (see [`scripts/sweep/CLAUDE.md`](./scripts/sweep/CLAUDE.md)).
+- `scripts/sweep/` — SQLite-backed corpus harness in its own `go.mod` (see [`scripts/sweep/AGENTS.md`](./scripts/sweep/AGENTS.md)).
 - `docs/superpowers/specs/` — design specs (dated). Authoritative source of architectural intent.
 - `TASKS.md` — maintainer's work plan; recommendations there reflect Hugh's judgment, not auto-generated suggestions.
 - `test-discs/<name>/` — gitignored real-disc fixtures (multi-GB redumper dumps, see README's Demonstrations section).
@@ -60,7 +60,7 @@ When a function has a clean invariant — round-trip (`f(g(x)) == x`), idempoten
 
 ## Workflow conventions
 
-- **Forgejo + `cycle` workflow.** `main` is protected on `forgejo.wg` (PR required, `ci / gate (pull_request)` required). Use `cycle start <normal|hard> <issue...>` or `cycle adhoc <normal|hard> <brief-file>` to work in a clean worktree, verify with `cycle test-fast` and `cycle test-slow`, and ship with `cycle commit <msg-file>`, `cycle merge`, and `cycle debrief <summary-file>`.
+- **Forgejo + `cycle` workflow.** `main` is protected on `forgejo.wg` (PR required, `ci / gate (pull_request)` required). Use `cycle start <normal|hard> <issue...>` or `cycle adhoc <normal|hard> <brief-file>` to work in a clean worktree, verify with `cycle test-fast` and `cycle test-slow`, and ship with `cycle commit <msg-file>`, `cycle merge`, and `cycle debrief <summary-file>`. Shared Forge rules (`cycle`, Nix, CI) live in the global `forge` skill (`ci/.claude/skills/forge/SKILL.md`).
 - **Sandbox (`BypassSandbox: true`).** Commands invoking `cycle`, `nix`, `tea`, or network `git` operations require `BypassSandbox: true` in sandboxed tool runners.
 - **Stage files explicitly** — `git add path/to/file.go`. Avoid `git add -A` when local fixtures exist because multi-GB fixture data (e.g., `test-discs/half-life/`) could be swept into the index if unignored.
 - `/tmp` is RAM-backed (2 GB tmpfs). Pack/verify artifacts can hit ~1.3 GiB peak for half-life — write them next to the cuesheet, not in `/tmp`.
