@@ -5,11 +5,11 @@
         "nixpkgs": "nixpkgs"
       },
       "locked": {
-        "lastModified": 1795914918,
-        "narHash": "sha256-xLctw1v32hx/NeklU2TnKEkb7Tqlu45hv9/dblyVR54=",
+        "lastModified": 1795939122,
+        "narHash": "sha256-+k2Rgp6LWI0eZ6KvIhersEGTHAKKqmGlvz0xiZTphb4=",
         "ref": "main",
-        "rev": "99e6d41a02420feab06b5785ddd45dee009e2521",
-        "revCount": 104,
+        "rev": "fe65276767d65575da4321b7f600d15f77293656",
+        "revCount": 152,
         "type": "git",
         "url": "https://forgejo.wg/hughobrien/ci.git"
       },
@@ -35,13 +35,26 @@
         "type": "github"
       }
     },
+    "nixpkgs_2": {
+      "locked": {
+        "lastModified": 1793726008,
+        "narHash": "sha256-jQp1wKvbwWdLBASTXkSi/VYmDJ5AbBi1WvcMt9HWJC8=",
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "1d060086d60cb76a40cf37109f979d88a5bd6396",
+        "type": "github"
+      },
+      "original": {
+        "owner": "NixOS",
+        "ref": "nixos-unstable",
+        "repo": "nixpkgs",
+        "type": "github"
+      }
+    },
     "root": {
       "inputs": {
         "ci": "ci",
-        "nixpkgs": [
-          "ci",
-          "nixpkgs"
-        ]
+        "nixpkgs": "nixpkgs_2"
       }
     }
   },
