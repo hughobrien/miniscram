@@ -50,8 +50,7 @@ Don't change these constants without independently regenerating the table from E
 - `nix build` / `nix run . -- ...` — build or run the `miniscram` CLI.
 - `nix build .#miniscram-gui` — build the Gio desktop wrapper (Linux only).
 - `nix develop` — shell with Nix-pinned Go (`GOTOOLCHAIN=local`), `gopls`, `gotools`, and shared CI linters (`nixfmt`, `statix`, `deadnix`, `actionlint`, `rumdl`, etc.).
-- `cycle test-fast` — fast stage (`gofmt`, `go vet ./...`, `go test ./...`).
-- `cycle test-all` — full local checks (superset of `test-fast`; adds `go test -race ./...`, `nixfmt --check`, `statix`, `deadnix`, `actionlint`, `rumdl`).
+- Tests: `cycle test-fast` while working, `cycle test-all` for everything (defined in `flake.nix`; never both).
 - `nix develop -c go test -tags redump_data ./...` — runs `e2e_redump_test.go` against real Redumper dumps stored in `test-discs/<name>/` (gitignored, e.g. `test-discs/half-life/`). Each fixture row asserts byte-exact round-trip plus per-fixture bounds (error count, delta size, container size).
 
 ### Property tests are first-class

@@ -13,19 +13,9 @@
       nixpkgs,
     }:
     let
-      systems = [
-        "x86_64-linux"
-        "aarch64-linux"
-        "aarch64-darwin"
-      ];
-      forAllSystems = nixpkgs.lib.genAttrs systems;
-
-      perSystem = forAllSystems (
-        system:
+      mkPkgs =
+        pkgs:
         let
-          pkgs = nixpkgs.legacyPackages.${system};
-          ciLib = ci.lib.forSystem system;
-
           version = if (self ? rev) then "git-${builtins.substring 0 7 self.rev}" else "git-dirty";
 
           # Filter the source so a local `nix build` doesn't slurp test
@@ -137,114 +127,124 @@
             };
           };
 
-          lint = ciLib.lint {
-            inherit self;
-            markdownExclude = [ "docs/superpowers" ];
-          };
-
-          goGate = miniscramPkg.overrideAttrs (old: {
-            pname = "miniscram-ci-gate";
-            nativeBuildInputs =
-              (old.nativeBuildInputs or [ ])
-              ++ pkgs.lib.optionals pkgs.stdenv.hostPlatform.isLinux [ pkgs.clang ];
-            doCheck = true;
-            checkPhase = ''
-              runHook preCheck
-              export HOME="$TMPDIR"
-              go vet ./...
-              drift=$(gofmt -l . | grep -v '^vendor/' || true)
-              [ -z "$drift" ] || { echo "gofmt drift: $drift"; exit 1; }
-              go test ./...
-              ${pkgs.lib.optionalString pkgs.stdenv.hostPlatform.isLinux "CGO_ENABLED=1 CC=clang go test -race ./..."}
-              runHook postCheck
-            '';
-          });
-
-          guiGate = miniscramGuiPkg.overrideAttrs (_: {
-            pname = "miniscram-gui-ci-gate";
-            doCheck = true;
-            checkPhase = ''
-              runHook preCheck
-              export HOME="$TMPDIR"
-              go vet ./...
-              runHook postCheck
-            '';
-          });
         in
         {
-          packages = {
-            default = miniscramPkg;
-            miniscram = miniscramPkg;
-          }
-          // pkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
-            miniscram-gui = miniscramGuiPkg;
-          };
-
-          apps.default = {
-            type = "app";
-            program = pkgs.lib.getExe miniscramPkg;
-            inherit (miniscramPkg) meta;
-          };
-
-          devShells = {
-            default = pkgs.mkShell {
-              packages =
-                (with pkgs; [
-                  go
-                  gopls
-                  gotools
-                ])
-                ++ pkgs.lib.optionals pkgs.stdenv.hostPlatform.isLinux [ pkgs.clang ]
-                ++ ciLib.devShellPackages;
-              env = ciLib.devShellEnv // {
-                GOTOOLCHAIN = "local";
-              };
-            };
-          }
-          // pkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
-            # devShells.gui is the same Go toolchain plus everything Gio
-            # needs to compile + link. Useful for `go build` / `go test` of
-            # the GUI submodule outside `nix build`.
-            gui = pkgs.mkShell {
-              nativeBuildInputs = guiNativeBuildInputs;
-              buildInputs = guiBuildInputs;
-              packages =
-                (with pkgs; [
-                  go
-                  gopls
-                  gotools
-                ])
-                ++ ciLib.devShellPackages;
-              env = ciLib.devShellEnv // {
-                GOTOOLCHAIN = "local";
-              };
-            };
-          };
-
-          checks = {
-            inherit lint goGate;
-            gate = pkgs.symlinkJoin {
-              name = "gate";
-              paths = [
-                lint
-                goGate
-              ]
-              ++ pkgs.lib.optionals pkgs.stdenv.hostPlatform.isLinux [ guiGate ];
-            };
-          }
-          // pkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
-            inherit guiGate;
-          };
-
-          formatter = pkgs.nixfmt;
-        }
-      );
+          inherit
+            miniscramPkg
+            miniscramGuiPkg
+            guiNativeBuildInputs
+            guiBuildInputs
+            ;
+        };
     in
-    {
-      packages = forAllSystems (system: perSystem.${system}.packages);
-      apps = forAllSystems (system: perSystem.${system}.apps);
-      devShells = forAllSystems (system: perSystem.${system}.devShells);
-      checks = forAllSystems (system: perSystem.${system}.checks);
-      formatter = forAllSystems (system: perSystem.${system}.formatter);
+    ci.lib.repo {
+      inherit self;
+      lintArgs.markdownExclude = [ "docs/superpowers" ];
+      packages =
+        p:
+        [
+          p.go
+          p.gopls
+          p.gotools
+        ]
+        # clang on Darwin shadows Xcode clang; only the Linux -race check needs it.
+        ++ p.lib.optionals p.stdenv.hostPlatform.isLinux [ p.clang ];
+      env.GOTOOLCHAIN = "local";
+      checks =
+        p:
+        let
+          inherit (mkPkgs p) miniscramPkg miniscramGuiPkg;
+        in
+        {
+          gofmt = {
+            command = "drift=$(gofmt -l . | grep -v '^vendor/' || true); [ -z \"$drift\" ] || { echo \"gofmt drift: $drift\"; exit 1; }";
+            quick = true;
+            inBuildOf = miniscramPkg;
+          };
+          vet = {
+            command = "go vet ./...";
+            quick = true;
+            inBuildOf = miniscramPkg;
+          };
+          test = {
+            command = "go test ./...";
+            quick = true;
+            inBuildOf = miniscramPkg;
+          };
+          race = {
+            command = "CGO_ENABLED=1 CC=clang go test -race ./...";
+            # The race detector needs clang, which is only in the devShell on Linux.
+            linuxOnly = true;
+            inBuildOf = miniscramPkg;
+          };
+          vet-gui = {
+            command = "go vet ./...";
+            # The Gio GUI builds only on Linux (miniscram-gui is a Linux-only package).
+            linuxOnly = true;
+            inBuildOf = miniscramGuiPkg;
+          };
+        };
+      outputs =
+        let
+          forEachSystem = nixpkgs.lib.genAttrs ci.lib.systems;
+        in
+        {
+          packages = forEachSystem (
+            system:
+            let
+              pkgs = nixpkgs.legacyPackages.${system};
+              inherit (mkPkgs pkgs) miniscramPkg miniscramGuiPkg;
+            in
+            {
+              default = miniscramPkg;
+              miniscram = miniscramPkg;
+            }
+            // pkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
+              miniscram-gui = miniscramGuiPkg;
+            }
+          );
+
+          apps = forEachSystem (
+            system:
+            let
+              pkgs = nixpkgs.legacyPackages.${system};
+              inherit (mkPkgs pkgs) miniscramPkg;
+            in
+            {
+              default = {
+                type = "app";
+                program = pkgs.lib.getExe miniscramPkg;
+                inherit (miniscramPkg) meta;
+              };
+            }
+          );
+
+          # devShells.gui is the same Go toolchain plus everything Gio needs to compile + link. Useful for
+          # `go build` / `go test` of the GUI submodule outside `nix build`.
+          devShells = forEachSystem (
+            system:
+            let
+              pkgs = nixpkgs.legacyPackages.${system};
+              inherit (mkPkgs pkgs) guiNativeBuildInputs guiBuildInputs;
+              ciLib = ci.lib.forSystem system;
+            in
+            pkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
+              gui = pkgs.mkShell {
+                nativeBuildInputs = guiNativeBuildInputs;
+                buildInputs = guiBuildInputs;
+                packages =
+                  (with pkgs; [
+                    go
+                    gopls
+                    gotools
+                  ])
+                  ++ ciLib.devShellPackages;
+                env = ciLib.devShellEnv // {
+                  GOTOOLCHAIN = "local";
+                };
+              };
+            }
+          );
+        };
     };
 }
