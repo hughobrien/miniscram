@@ -1,3 +1,4 @@
+# cycle: every PR and push to main; runs the shared ci gate
 name: ci
 
 on:
