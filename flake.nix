@@ -127,9 +127,26 @@
             };
           };
 
+          # A Python script from scripts/ as a flake app, with the programs
+          # it calls on its PATH (nix itself comes from the caller's PATH).
+          mkScript =
+            name: runtimeInputs:
+            pkgs.runCommand name
+              {
+                nativeBuildInputs = [ pkgs.makeWrapper ];
+                meta.mainProgram = name;
+              }
+              ''
+                mkdir -p $out/bin
+                makeWrapper ${pkgs.python3}/bin/python3 $out/bin/${name} \
+                  --add-flags ${./scripts + "/${name}.py"} \
+                  --prefix PATH : ${pkgs.lib.makeBinPath runtimeInputs}
+              '';
+
         in
         {
           inherit
+            mkScript
             miniscramPkg
             miniscramGuiPkg
             guiNativeBuildInputs
@@ -203,13 +220,32 @@
             system:
             let
               pkgs = nixpkgs.legacyPackages.${system};
-              inherit (mkPkgs pkgs) miniscramPkg;
+              inherit (mkPkgs pkgs) miniscramPkg mkScript;
             in
             {
               default = {
                 type = "app";
                 program = pkgs.lib.getExe miniscramPkg;
                 inherit (miniscramPkg) meta;
+              };
+              shrink = {
+                type = "app";
+                program = pkgs.lib.getExe (
+                  mkScript "shrink" [
+                    pkgs.mame-tools
+                    pkgs.zstd
+                  ]
+                );
+              };
+              unshrink = {
+                type = "app";
+                program = pkgs.lib.getExe (
+                  mkScript "unshrink" [
+                    pkgs.mame-tools
+                    pkgs.redumper
+                    pkgs.zstd
+                  ]
+                );
               };
             }
           );
