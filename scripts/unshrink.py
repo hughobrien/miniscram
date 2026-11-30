@@ -38,7 +38,7 @@ def main(argv: list[str]) -> int:
     run("rm", "-fv", f"{base}.chd")
 
     # bin & cue & miniscram get you the scram
-    run("nix", "run", "github:hughobrien/miniscram", "--", "unpack", f"{base}.miniscram")
+    run("miniscram", "unpack", f"{base}.miniscram")
     run("rm", "-fv", f"{base}.miniscram")
     run("rm", "-fv", f"{base}.cue", *matches(glob.escape(base) + "*.bin"))
 

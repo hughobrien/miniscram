@@ -32,7 +32,7 @@ def main(argv: list[str]) -> int:
     # zsh `${1:r}`: drop the last extension of the final path component.
     base = str(Path(argv[1]).with_suffix("")) if Path(argv[1]).suffix else argv[1]
 
-    run("nix", "run", "github:hughobrien/miniscram", "--", "pack", f"{base}.cue")
+    run("miniscram", "pack", f"{base}.cue")
 
     run("chdman", "createcd", "-i", f"{base}.cue", "-o", f"{base}.chd")
     run("rm", "-fv", f"{base}.cue", *matches(glob.escape(base) + "*.bin"))

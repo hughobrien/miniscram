@@ -128,7 +128,7 @@
           };
 
           # A Python script from scripts/ as a flake app, with the programs
-          # it calls on its PATH (nix itself comes from the caller's PATH).
+          # it calls on its PATH.
           mkScript =
             name: runtimeInputs:
             pkgs.runCommand name
@@ -230,8 +230,13 @@
               };
               shrink = {
                 type = "app";
+                meta = {
+                  description = "Pack a redumper dump into a CHD plus zstd-compressed state and subcode";
+                  mainProgram = "shrink";
+                };
                 program = pkgs.lib.getExe (
                   mkScript "shrink" [
+                    miniscramPkg
                     pkgs.mame-tools
                     pkgs.zstd
                   ]
@@ -239,8 +244,13 @@
               };
               unshrink = {
                 type = "app";
+                meta = {
+                  description = "Restore a redumper dump from the files shrink leaves behind";
+                  mainProgram = "unshrink";
+                };
                 program = pkgs.lib.getExe (
                   mkScript "unshrink" [
+                    miniscramPkg
                     pkgs.mame-tools
                     pkgs.redumper
                     pkgs.zstd
