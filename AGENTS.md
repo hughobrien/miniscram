@@ -10,7 +10,7 @@ Compact preservation of Redumper `.scram` CD-ROM dumps. Human-facing docs live i
 - `tools/miniscram-gui/` — optional Gio desktop wrapper with its own `go.mod` (`nix build .#miniscram-gui` or `nix develop .#gui` on Linux).
 - `scripts/sweep/` — SQLite-backed corpus harness in its own `go.mod` (see [`scripts/sweep/AGENTS.md`](./scripts/sweep/AGENTS.md)).
 - `docs/superpowers/specs/` — design specs (dated). Authoritative source of architectural intent.
-- `TASKS.md` — maintainer's work plan; recommendations there reflect Hugh's judgment, not auto-generated suggestions.
+- `TASKS.md` — maintainer's work plan; recommendations there reflect the maintainer's judgment, not auto-generated suggestions.
 - `test-discs/<name>/` — gitignored real-disc fixtures (multi-GB redumper dumps, see README's Demonstrations section).
 
 ## Spec references (gitignored)

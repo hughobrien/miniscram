@@ -135,7 +135,7 @@ Set the format version constant to **0** in `manifest.go` as a
 sentinel. This signals the in-flight `format/drop-scrambler-hash`
 branch (chunk-based binary, currently scoped to v3) that it must
 rebase atop this branch and pick the real version number when
-landing. Per Hugh's instruction.
+landing. Per the user's instruction.
 
 `Unpack` rejects v1 and v2 containers with the existing migration-
 error pattern (analogous to v0.2 → v0.3 in C1's spec).

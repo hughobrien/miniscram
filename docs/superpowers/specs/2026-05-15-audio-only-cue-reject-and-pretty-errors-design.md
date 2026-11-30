@@ -22,7 +22,7 @@ Two distinct defects feed this:
    against the descrambled prediction. Audio tracks are unscrambled
    PCM and have no sync field; `detectWriteOffset` will *always* fail
    on a cuesheet whose tracks are all `AUDIO`. The user wastes minutes
-   of I/O on a doomed pack. Hugh's own comment on the issue confirms
+   of I/O on a doomed pack. The owner's own comment on the issue confirms
    this: "scrambling only applies to data tracks, so if you have an
    audio only CD there's nothing for this tool to work with."
 2. **Display.** The GUI runs the subprocess with `--progress=json` and
@@ -47,7 +47,7 @@ Two distinct defects feed this:
 
 - Detecting audio-only discs in the GUI's pre-pack inspect view (e.g.
   greying out the Pack button or labelling the cue as unsupported on
-  load). The Pack-time reject is the single source of truth; if Hugh
+  load). The Pack-time reject is the single source of truth; if the user
   wants pre-pack UX later it can be a follow-up.
 - Reworking the whole `prettyProgressLine` rendering layer. The fix is
   to apply the existing helper at the failure site.
