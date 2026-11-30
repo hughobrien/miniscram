@@ -5,11 +5,11 @@
         "nixpkgs": "nixpkgs"
       },
       "locked": {
-        "lastModified": 1795944071,
-        "narHash": "sha256-vD5shNtcVpDBcdPdCe/yS2RxPy9scXhYOybyvUcbEEk=",
+        "lastModified": 1796011185,
+        "narHash": "sha256-FmjfZpYa2see+e0u2oc46gBmpxt+zCbSiV1RMZqD4FE=",
         "ref": "main",
-        "rev": "f451d0f2f7005b24dd46c7652fa022caa13fc463",
-        "revCount": 153,
+        "rev": "2ce95b15ae853677611d7f2c54b827e453c75b58",
+        "revCount": 177,
         "type": "git",
         "url": "https://forgejo.wg/hughobrien/ci.git"
       },
