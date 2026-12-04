@@ -19,6 +19,15 @@ func TestRedumpPlaintextCautionText(t *testing.T) {
 	}
 }
 
+func TestRedumpAuthScopeText(t *testing.T) {
+	got := redumpAuthScopeText()
+	for _, want := range []string{"redump.info", "without logging in", "restricted or dumper-only"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("scope text = %q, want %q", got, want)
+		}
+	}
+}
+
 func TestInitRedumpEditorsDoesNotPrefillSavedPassword(t *testing.T) {
 	var user, pass widget.Editor
 	mdl := &model{

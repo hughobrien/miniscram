@@ -16,7 +16,7 @@ type redumpEntry struct {
 	TrackSHA1s  []string `json:"-"`
 }
 
-var titleRe = regexp.MustCompile(`<title>redump\.org\s*&bull;\s*([^<]+?)\s*</title>`)
+var titleRe = regexp.MustCompile(`<title>([^<]+?)\s*-\s*redump\.info\s*</title>`)
 
 type redumpFetcher interface {
 	Fetch(hash string) *redumpEntry
@@ -36,7 +36,7 @@ type redumpLookupService struct {
 func defaultRedumpLookupService() *redumpLookupService {
 	return &redumpLookupService{
 		login: func(username, password string) (redumpFetcher, error) {
-			c := newRedumpClient("http://forum.redump.org", "http://redump.org")
+			c := newRedumpClient(defaultRedumpForumBase, defaultRedumpSiteBase)
 			if err := c.Login(username, password); err != nil {
 				return nil, err
 			}
@@ -47,7 +47,7 @@ func defaultRedumpLookupService() *redumpLookupService {
 }
 
 func redumpFetch(hash string) *redumpEntry {
-	return newRedumpClient("http://forum.redump.org", "http://redump.org").Fetch(hash)
+	return newRedumpClient(defaultRedumpForumBase, defaultRedumpSiteBase).Fetch(hash)
 }
 
 func redumpAuthMode(db *sql.DB) string {
@@ -77,26 +77,38 @@ func (m *model) lookup(hashes []string) {
 
 func (s *redumpLookupService) lookup(m *model, hashes []string) {
 	auth, hasAuth := redumpAuthGet(m.db)
-	authMode := "anon"
+	displayMode := "anon"
 	if hasAuth {
-		authMode = "auth"
+		displayMode = "auth"
 	}
 	var (
 		authFetcher    redumpFetcher
 		authLoginErr   error
 		authLoginTried bool
 	)
+	setMemory := func(h string, e *redumpEntry) {
+		m.redumpMu.Lock()
+		m.redump[redumpCacheKey(h, displayMode)] = e
+		m.redumpMu.Unlock()
+		if m.invalidate != nil {
+			m.invalidate()
+		}
+	}
+
 	for _, h := range hashes {
-		cacheKey := redumpCacheKey(h, authMode)
-		if e, ok := redumpGet(m.db, h, authMode); ok {
-			m.redumpMu.Lock()
-			m.redump[cacheKey] = e
-			m.redumpMu.Unlock()
-			if m.invalidate != nil {
-				m.invalidate()
-			}
+		cacheKey := redumpCacheKey(h, displayMode)
+		anonCached, anonOK := redumpGet(m.db, h, "anon")
+		if anonOK && (anonCached.State == "found" || !hasAuth) {
+			setMemory(h, anonCached)
 			continue
 		}
+		if hasAuth {
+			if authCached, authOK := redumpGet(m.db, h, "auth"); authOK {
+				setMemory(h, authCached)
+				continue
+			}
+		}
+
 		m.redumpMu.Lock()
 		if existing, ok := m.redump[cacheKey]; ok && existing != nil && existing.State != "" && existing.State != "pending" {
 			m.redumpMu.Unlock()
@@ -108,7 +120,23 @@ func (s *redumpLookupService) lookup(m *model, hashes []string) {
 			m.invalidate()
 		}
 
-		var e *redumpEntry
+		if !(anonOK && anonCached.State == "miss") && s.anonFetch != nil {
+			e := s.anonFetch.Fetch(h)
+			redumpPut(m.db, h, "anon", e)
+			if e != nil && e.State == "found" {
+				setMemory(h, e)
+				cacheRedumpDiscPageMatches(m, hashes, "anon", displayMode, e)
+				continue
+			}
+			if !hasAuth || e == nil || e.State == "err" {
+				if e == nil {
+					e = &redumpEntry{State: "err", CheckedUnix: time.Now().Unix()}
+				}
+				setMemory(h, e)
+				continue
+			}
+		}
+
 		if hasAuth {
 			if !authLoginTried {
 				if s.login == nil {
@@ -118,28 +146,23 @@ func (s *redumpLookupService) lookup(m *model, hashes []string) {
 				}
 				authLoginTried = true
 			}
+			var e *redumpEntry
 			if authLoginErr != nil || authFetcher == nil {
 				e = &redumpEntry{State: "err", CheckedUnix: time.Now().Unix()}
 			} else {
 				e = authFetcher.Fetch(h)
 			}
-		} else if s.anonFetch != nil {
-			e = s.anonFetch.Fetch(h)
-		} else {
-			e = &redumpEntry{State: "err", CheckedUnix: time.Now().Unix()}
+			redumpPut(m.db, h, "auth", e)
+			setMemory(h, e)
+			cacheRedumpDiscPageMatches(m, hashes, "auth", displayMode, e)
+			continue
 		}
-		redumpPut(m.db, h, authMode, e)
-		m.redumpMu.Lock()
-		m.redump[cacheKey] = e
-		m.redumpMu.Unlock()
-		cacheRedumpDiscPageMatches(m, hashes, authMode, e)
-		if m.invalidate != nil {
-			m.invalidate()
-		}
+
+		setMemory(h, &redumpEntry{State: "err", CheckedUnix: time.Now().Unix()})
 	}
 }
 
-func cacheRedumpDiscPageMatches(m *model, hashes []string, authMode string, e *redumpEntry) {
+func cacheRedumpDiscPageMatches(m *model, hashes []string, dbAuthMode, memAuthMode string, e *redumpEntry) {
 	if m == nil || e == nil || e.State != "found" || len(e.TrackSHA1s) == 0 {
 		return
 	}
@@ -158,9 +181,9 @@ func cacheRedumpDiscPageMatches(m *model, hashes []string, authMode string, e *r
 			CheckedUnix: e.CheckedUnix,
 			TrackSHA1s:  e.TrackSHA1s,
 		}
-		redumpPut(m.db, h, authMode, related)
+		redumpPut(m.db, h, dbAuthMode, related)
 		m.redumpMu.Lock()
-		m.redump[redumpCacheKey(h, authMode)] = related
+		m.redump[redumpCacheKey(h, memAuthMode)] = related
 		m.redumpMu.Unlock()
 	}
 }

@@ -1249,7 +1249,7 @@ func loop(w *app.Window, mdl *model) error {
 			}
 			if redumpTestBtn.Clicked(gtx) {
 				startRedumpTestLogin(mdl, &redumpUserEditor, &redumpPassEditor, func(username, password string) error {
-					return newRedumpClient("http://forum.redump.org", "http://redump.org").Login(username, password)
+					return newRedumpClient(defaultRedumpForumBase, defaultRedumpSiteBase).Login(username, password)
 				})
 			}
 			if openBtn.Clicked(gtx) {
@@ -2343,7 +2343,7 @@ func footer(th *material.Theme, mdl *model) layout.Widget {
 					}),
 					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions { return layout.Dimensions{Size: gtx.Constraints.Min} }),
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						l := material.Label(th, unit.Sp(11), "redump.org checks via SHA-1")
+						l := material.Label(th, unit.Sp(11), "redump.info checks via SHA-1")
 						l.Color = text3
 						return l.Layout(gtx)
 					}),

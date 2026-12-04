@@ -20,6 +20,7 @@ func newTestModel(t *testing.T) *model {
 		t.Fatalf("sql.Open: %v", err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
+	db.SetMaxOpenConns(1)
 	if _, err := db.Exec(schema); err != nil {
 		t.Fatalf("schema: %v", err)
 	}
@@ -196,7 +197,7 @@ func TestHandleActionResult_TitleFromRedump(t *testing.T) {
 
 	redumpPut(m.db, "deadbeef", "anon", &redumpEntry{
 		State:       "found",
-		URL:         "http://redump.org/disc/12345/",
+		URL:         "https://redump.info/disc/12345",
 		Title:       "Test Disc",
 		CheckedUnix: time.Now().Unix(),
 	})

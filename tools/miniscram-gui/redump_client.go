@@ -2,6 +2,8 @@ package main
 
 import (
 	"errors"
+	"fmt"
+	"html"
 	"io"
 	"net/http"
 	"net/http/cookiejar"
@@ -11,20 +13,32 @@ import (
 	"time"
 )
 
+const (
+	defaultRedumpForumBase = "https://forum.redump.info"
+	defaultRedumpSiteBase  = "https://redump.info"
+)
+
 type redumpClient struct {
-	forumBase string
-	siteBase  string
-	http      *http.Client
+	forumBase  string
+	siteBase   string
+	loginDelay time.Duration
+	http       *http.Client
 }
 
-var csrfRe = regexp.MustCompile(`name="csrf_token"\s+value="([^"]+)"`)
-var sha1HexRe = regexp.MustCompile(`\b[0-9a-fA-F]{40}\b`)
+var (
+	creationTimeRe = regexp.MustCompile(`name="creation_time"\s+value="([^"]+)"`)
+	formTokenRe    = regexp.MustCompile(`name="form_token"\s+value="([^"]+)"`)
+	sidRe          = regexp.MustCompile(`name="sid"\s+value="([^"]+)"`)
+	redirectRe     = regexp.MustCompile(`name="redirect"\s+value="([^"]+)"`)
+	sha1HexRe      = regexp.MustCompile(`\b[0-9a-fA-F]{40}\b`)
+)
 
 func newRedumpClient(forumBase, siteBase string) *redumpClient {
 	jar, _ := cookiejar.New(nil)
 	return &redumpClient{
-		forumBase: strings.TrimRight(forumBase, "/"),
-		siteBase:  strings.TrimRight(siteBase, "/"),
+		forumBase:  strings.TrimRight(forumBase, "/"),
+		siteBase:   strings.TrimRight(siteBase, "/"),
+		loginDelay: 2 * time.Second,
 		http: &http.Client{
 			Timeout: 15 * time.Second,
 			Jar:     jar,
@@ -32,12 +46,31 @@ func newRedumpClient(forumBase, siteBase string) *redumpClient {
 	}
 }
 
-func parseCSRFToken(body string) (string, bool) {
-	m := csrfRe.FindStringSubmatch(body)
-	if len(m) < 2 {
-		return "", false
+func parseRedumpLoginForm(body string) (creationTime, formToken, sid, redirect string, ok bool) {
+	ct := creationTimeRe.FindStringSubmatch(body)
+	ft := formTokenRe.FindStringSubmatch(body)
+	s := sidRe.FindStringSubmatch(body)
+	reds := redirectRe.FindAllStringSubmatch(body, -1)
+	if len(ct) < 2 || len(ft) < 2 || len(s) < 2 || len(reds) == 0 || len(reds[len(reds)-1]) < 2 {
+		return "", "", "", "", false
 	}
-	return m[1], true
+	return ct[1], ft[1], s[1], html.UnescapeString(reds[len(reds)-1][1]), true
+}
+
+func (c *redumpClient) hasSessionCookie() bool {
+	if c.http == nil || c.http.Jar == nil {
+		return false
+	}
+	u, err := url.Parse(c.siteBase + "/")
+	if err != nil {
+		return false
+	}
+	for _, ck := range c.http.Jar.Cookies(u) {
+		if ck.Name == "session_id" && ck.Value != "" {
+			return true
+		}
+	}
+	return false
 }
 
 func parseRedumpDiscSHA1s(body string) []string {
@@ -59,7 +92,7 @@ func parseRedumpDiscSHA1s(body string) []string {
 }
 
 func (c *redumpClient) Login(username, password string) error {
-	loginReq, err := http.NewRequest(http.MethodGet, c.forumBase+"/login/", nil)
+	loginReq, err := http.NewRequest(http.MethodGet, c.siteBase+"/login", nil)
 	if err != nil {
 		return err
 	}
@@ -70,21 +103,27 @@ func (c *redumpClient) Login(username, password string) error {
 	}
 	loginBodyBytes, _ := io.ReadAll(resp.Body)
 	resp.Body.Close()
-	token, ok := parseCSRFToken(string(loginBodyBytes))
+	if resp.StatusCode >= 400 {
+		return fmt.Errorf("redump login page returned HTTP %d", resp.StatusCode)
+	}
+	creationTime, formToken, sid, redirect, ok := parseRedumpLoginForm(string(loginBodyBytes))
 	if !ok {
-		return errors.New("redump login csrf token not found")
+		return errors.New("redump login form fields not found")
+	}
+	if c.loginDelay > 0 {
+		time.Sleep(c.loginDelay)
 	}
 
 	form := url.Values{}
-	form.Set("form_sent", "1")
-	form.Set("redirect_url", c.forumBase+"/")
-	form.Set("csrf_token", token)
-	form.Set("req_username", username)
-	form.Set("req_password", password)
-	form.Set("save_pass", "1")
+	form.Set("username", username)
+	form.Set("password", password)
+	form.Set("creation_time", creationTime)
+	form.Set("form_token", formToken)
+	form.Set("sid", sid)
+	form.Set("redirect", redirect)
 	form.Set("login", "Login")
 
-	req, err := http.NewRequest(http.MethodPost, c.forumBase+"/login/", strings.NewReader(form.Encode()))
+	req, err := http.NewRequest(http.MethodPost, c.forumBase+"/ucp.php?mode=login", strings.NewReader(form.Encode()))
 	if err != nil {
 		return err
 	}
@@ -97,7 +136,14 @@ func (c *redumpClient) Login(username, password string) error {
 	defer resp.Body.Close()
 	bodyBytes, _ := io.ReadAll(resp.Body)
 	body := string(bodyBytes)
-	if !strings.Contains(body, "Logout") && !strings.Contains(body, "Logged in as") {
+	if resp.StatusCode >= 400 {
+		return errors.New("redump login rejected")
+	}
+	final := resp.Request.URL.String()
+	if !strings.HasPrefix(final, c.siteBase) || strings.HasPrefix(final, c.siteBase+"/login") || strings.Contains(final, "/ucp.php") {
+		return errors.New("redump login rejected")
+	}
+	if !c.hasSessionCookie() && !strings.Contains(strings.ToLower(body), "logout") {
 		return errors.New("redump login rejected")
 	}
 	return nil
@@ -105,7 +151,7 @@ func (c *redumpClient) Login(username, password string) error {
 
 func (c *redumpClient) Fetch(hash string) *redumpEntry {
 	now := time.Now().Unix()
-	req, err := http.NewRequest("GET", c.siteBase+"/discs/quicksearch/"+url.PathEscape(hash)+"/", nil)
+	req, err := http.NewRequest("GET", c.siteBase+"/discs?q="+url.QueryEscape(hash), nil)
 	if err != nil {
 		return &redumpEntry{State: "err", CheckedUnix: now}
 	}
@@ -126,9 +172,7 @@ func (c *redumpClient) Fetch(hash string) *redumpEntry {
 	body := string(bodyBytes)
 	title := ""
 	if m := titleRe.FindStringSubmatch(body); len(m) > 1 {
-		t := strings.TrimSpace(m[1])
-		t = strings.SplitN(t, "&bull;", 2)[0]
-		title = strings.TrimSpace(t)
+		title = html.UnescapeString(strings.TrimSpace(m[1]))
 	}
 	return &redumpEntry{
 		State:       "found",

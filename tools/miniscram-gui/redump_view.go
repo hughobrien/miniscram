@@ -14,6 +14,10 @@ func redumpPlaintextCautionText() string {
 	return "Caution: Redump credentials are stored in plaintext in the local SQLite database."
 }
 
+func redumpAuthScopeText() string {
+	return "Optional. Public SHA-1 lookups on redump.info run without logging in. Credentials are only used as a fallback when an anonymous lookup misses (for restricted or dumper-only discs)."
+}
+
 func initRedumpEditors(mdl *model, user, pass *widget.Editor) {
 	user.SingleLine = true
 	pass.SingleLine = true
@@ -93,7 +97,13 @@ func redumpView(th *material.Theme, mdl *model, user, pass *widget.Editor, save,
 					l.Color = text1
 					return l.Layout(gtx)
 				}),
-				layout.Rigid(spacer(0, 16)),
+				layout.Rigid(spacer(0, 6)),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					l := material.Label(th, unit.Sp(11), redumpAuthScopeText())
+					l.Color = text2
+					return l.Layout(gtx)
+				}),
+				layout.Rigid(spacer(0, 12)),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					l := material.Label(th, unit.Sp(12), "Username")
 					l.Color = text2

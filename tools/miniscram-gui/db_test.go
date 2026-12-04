@@ -57,7 +57,7 @@ func TestRedumpCache_SeparatesAnonymousAndAuthenticated(t *testing.T) {
 	redumpPut(db, hash, "anon", &redumpEntry{State: "miss", CheckedUnix: time.Now().Unix()})
 	redumpPut(db, hash, "auth", &redumpEntry{
 		State:       "found",
-		URL:         "http://redump.org/disc/47784/",
+		URL:         "https://redump.info/disc/47784",
 		Title:       "Fallout 4: Featured Music Selections",
 		CheckedUnix: time.Now().Unix(),
 	})
