@@ -4,6 +4,37 @@ All notable changes to miniscram are recorded here. Format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.6.2] - 2026-12-04
+
+### Changed
+
+- **GUI Redump lookups switched to `redump.info` (anonymous-first)** (#93).
+  Defaulted `miniscram-gui` to `https://redump.info` (`/discs?q=<hash>`) and
+  `https://forum.redump.info` (phpBB OIDC+PKCE login). Public SHA-1 lookups
+  now run without logging in and cache under `anon`, falling back to saved
+  credentials only on an anonymous miss for restricted or dumper-only discs.
+  Added a scope note above the credentials fields explaining when a login is
+  used.
+- Rewrote `scripts/shrink` and `scripts/unshrink` in Python as flake apps using
+  the repo's own `miniscram` binary, with zstd support.
+
+### Fixed
+
+- **CLI pipeline and container hardening** (#80). Fixed positive
+  `WriteOffsetBytes` comparison in `BuildEpsilonHat`, `LayoutMismatchError`
+  count reporting, `Pack` scratch I/O (streaming prediction to `io.Discard`
+  and encoding delta in memory), `inspect` override LBA calculation, atomic
+  `Unpack` (apply delta before rename), bracketed/uppercase `.bin` resolution,
+  and `SIGINT`/`SIGTERM` temp-file cleanup. Hardened `MFST` trailing-byte
+  checks, `SESS`-before-`TRKS` ordering, and `ApplyDelta` offset/overflow
+  bounds.
+- **GUI concurrency, Windows, and SQLite fixes** (#80, #93). Fixed `probeCLI`
+  stderr capture, `readURIList` double-unescaping, `deleteUnusedScrams` and
+  `queueModel.drain` races, UI-goroutine dispatch (`postUI`), Windows `Cancel`
+  (`Kill`), `Unpack` overwrite (`-f`), Redump HTTP `>=400` handling, SQLite
+  `busy_timeout`/permissions, and `:memory:` SQLite connection-pool flakiness
+  in tests.
+
 ## [1.6.1] - 2026-11-15
 
 ### Changed
